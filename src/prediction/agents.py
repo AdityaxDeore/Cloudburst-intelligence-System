@@ -1,266 +1,157 @@
-import logging
-from datetime import datetime
+"""Rule-based advisory agents used by the CloudBurst prototype."""
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s - %(levelname)s - %(message)s"
-)
+from src.prediction.risk_utils import risk_label
 
-# =====================================================
-# WEATHER MONITORING AGENT
-# =====================================================
 
 class WeatherMonitoringAgent:
-
     def run(self, weather):
-
-        severity = "Normal"
-
-        if weather["rainfall"] > 100:
+        rainfall = float(weather["rainfall"])
+        if rainfall > 100:
             severity = "Severe"
-
-        elif weather["rainfall"] > 50:
+        elif rainfall > 50:
             severity = "Moderate"
+        else:
+            severity = "Normal"
 
         summary = (
             f"Temperature {weather['temperature']}°C, "
             f"Humidity {weather['humidity']}%, "
             f"Pressure {weather['pressure']} hPa, "
-            f"Rainfall {weather['rainfall']} mm, "
+            f"Rainfall {rainfall} mm, "
             f"Wind Speed {weather['wind_speed']} m/s."
         )
-
         recommendation = (
-            "Monitor weather conditions continuously."
+            "Continue checking official weather updates."
             if severity == "Normal"
-            else "Abnormal weather detected. Increased monitoring required."
+            else "Review current official updates and local preparedness information."
         )
-
         return {
             "weather_summary": summary,
             "weather_severity": severity,
-            "recommendation": recommendation
+            "recommendation": recommendation,
         }
 
 
-# =====================================================
-# RISK ASSESSMENT AGENT
-# =====================================================
-
 class RiskAssessmentAgent:
+    """Apply the dashboard's shared display bands to its uncalibrated score."""
 
     def run(self, probability, confidence):
-
-        if probability < 30:
-            risk = "Low"
-
-        elif probability < 60:
-            risk = "Medium"
-
-        elif probability < 80:
-            risk = "High"
-
-        else:
-            risk = "Extreme"
-
-        priority_score = round((probability * confidence) / 100, 2)
-
+        band = risk_label(probability)
+        display_names = {
+            "LOW": "Low",
+            "MODERATE": "Moderate",
+            "HIGH": "High",
+            "SEVERE": "Severe",
+        }
+        risk = display_names[band]
+        priority_score = round((float(probability) * float(confidence)) / 100, 2)
         return {
             "risk_level": risk,
             "confidence": confidence,
-            "reason":
-                f"Cloudburst probability is {probability}% "
-                f"with confidence {confidence}%",
-            "priority_score": priority_score
+            "reason": (
+                f"Prototype model risk index is {float(probability):.1f}/100 "
+                f"({risk} display band); this is not a calibrated probability."
+            ),
+            "priority_score": priority_score,
         }
 
-
-# =====================================================
-# EVACUATION AGENT
-# =====================================================
 
 class EvacuationPlanningAgent:
+    """Return non-directive preparedness information, not evacuation decisions."""
 
     def run(self, risk_level):
-
-        plans = {
-            "Low": {
-                "evacuation_required": False,
-                "urgency": "Low",
-                "action_plan": [
-                    "Continue monitoring weather updates"
-                ]
-            },
-
-            "Medium": {
-                "evacuation_required": False,
-                "urgency": "Medium",
-                "action_plan": [
-                    "Prepare emergency kits",
-                    "Stay alert"
-                ]
-            },
-
-            "High": {
-                "evacuation_required": True,
-                "urgency": "High",
-                "action_plan": [
-                    "Alert residents",
-                    "Prepare evacuation routes",
-                    "Move vulnerable groups"
-                ]
-            },
-
-            "Extreme": {
-                "evacuation_required": True,
-                "urgency": "Immediate",
-                "action_plan": [
-                    "Immediate evacuation",
-                    "Activate emergency shelters",
-                    "Deploy rescue teams"
-                ]
-            }
+        return {
+            "evacuation_required": None,
+            "decision_status": "NOT_ASSESSED",
+            "urgency": "Advisory only",
+            "action_plan": [
+                "Check current official bulletins from IMD and local disaster-management authorities.",
+                "Follow instructions issued by competent local officials.",
+                "Keep household emergency contacts and essential items accessible.",
+            ],
+            "decision_note": (
+                "This prototype does not determine whether or where anyone should evacuate."
+            ),
         }
 
-        return plans[risk_level]
-
-
-# =====================================================
-# RESOURCE AGENT
-# =====================================================
 
 class ResourceAllocationAgent:
+    """Avoid generating false operational staffing or deployment requirements."""
 
     def run(self, risk_level):
-
-        mapping = {
-
-            "Low": {
-                "rescue_teams": 1,
-                "medical_teams": 1,
-                "vehicles": 1,
-                "resource_status": "Minimal resources required"
-            },
-
-            "Medium": {
-                "rescue_teams": 3,
-                "medical_teams": 2,
-                "vehicles": 3,
-                "resource_status": "Standby deployment"
-            },
-
-            "High": {
-                "rescue_teams": 6,
-                "medical_teams": 4,
-                "vehicles": 8,
-                "resource_status": "Deploy response units"
-            },
-
-            "Extreme": {
-                "rescue_teams": 10,
-                "medical_teams": 8,
-                "vehicles": 15,
-                "resource_status": "Full emergency deployment"
-            }
+        return {
+            "rescue_teams": None,
+            "medical_teams": None,
+            "vehicles": None,
+            "resource_status": (
+                "No operational resource estimate is produced; deployment decisions "
+                "require verified local data and authority review."
+            ),
         }
 
-        return mapping[risk_level]
-
-
-# =====================================================
-# COMMUNICATION AGENT
-# =====================================================
 
 class CommunicationAgent:
+    """Generate a manually reviewed advisory draft, never an official warning."""
 
     def run(self, location, risk_level):
-
         message = (
-            f"⚠ Cloudburst Warning: {risk_level} risk "
-            f"detected in {location}."
+            f"Model-generated advisory for {location}: model band {risk_level}. "
+            "This is not an official warning and does not issue evacuation instructions. "
+            "Check current IMD bulletins and instructions from your State/District "
+            "Disaster Management Authority. Do not use model outputs to choose routes "
+            "or decide whether to evacuate."
         )
-
-        if risk_level == "Extreme":
-            message += " Immediate evacuation advised."
-
         return {
             "sms_alert": message,
             "email_alert": message,
-            "dashboard_alert": message
+            "dashboard_alert": message,
+            "advisory_only": True,
         }
 
 
-# =====================================================
-# MASTER COORDINATOR
-# =====================================================
-
 class CoordinatorAgent:
-
     def __init__(self):
-
         self.weather_agent = WeatherMonitoringAgent()
         self.risk_agent = RiskAssessmentAgent()
         self.evac_agent = EvacuationPlanningAgent()
         self.resource_agent = ResourceAllocationAgent()
         self.comm_agent = CommunicationAgent()
 
-    def execute(self,
-                location,
-                latitude,
-                longitude,
-                temperature,
-                humidity,
-                pressure,
-                wind_speed,
-                rainfall,
-                probability,
-                confidence):
-
+    def execute(
+        self,
+        location,
+        latitude,
+        longitude,
+        temperature,
+        humidity,
+        pressure,
+        wind_speed,
+        rainfall,
+        probability,
+        confidence,
+    ):
         weather_data = {
             "temperature": temperature,
             "humidity": humidity,
             "pressure": pressure,
             "wind_speed": wind_speed,
-            "rainfall": rainfall
+            "rainfall": rainfall,
         }
-
         weather_result = self.weather_agent.run(weather_data)
-
-        risk_result = self.risk_agent.run(
-            probability,
-            confidence
-        )
-
-        evac_result = self.evac_agent.run(
-            risk_result["risk_level"]
-        )
-
-        resource_result = self.resource_agent.run(
-            risk_result["risk_level"]
-        )
-
-        comm_result = self.comm_agent.run(
-            location,
-            risk_result["risk_level"]
-        )
+        risk_result = self.risk_agent.run(probability, confidence)
+        evac_result = self.evac_agent.run(risk_result["risk_level"])
+        resource_result = self.resource_agent.run(risk_result["risk_level"])
+        comm_result = self.comm_agent.run(location, risk_result["risk_level"])
 
         final_summary = (
-            f"{risk_result['risk_level']} risk detected "
-            f"for {location}. "
-            f"Priority Score: {risk_result['priority_score']}"
+            f"{risk_result['risk_level']} model-score band for {location}. "
+            "Advisory only; not an official warning or evacuation decision."
         )
-
         return {
-
             "weather_agent": weather_result,
-
             "risk_agent": risk_result,
-
             "evacuation_agent": evac_result,
-
             "resource_agent": resource_result,
-
             "communication_agent": comm_result,
-
-            "final_summary": final_summary
+            "final_summary": final_summary,
         }

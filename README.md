@@ -1,342 +1,122 @@
 # 🌩️ CloudBurst Intelligence System
 
-CloudBurst is an **AI-powered Cloudburst Detection and Early Warning System** designed to predict extreme rainfall events in mountainous regions using a **hybrid Machine Learning approach** and a **5-Agent Agentic AI architecture**.
+CloudBurst is a research prototype that explores rainfall-risk indicators for parts of Uttarakhand using satellite-derived precipitation data, weather APIs, machine-learning models, and a Streamlit dashboard.
 
-The system combines **Random Forest**, **XGBoost**, **Stacking Ensemble**, and **LSTM** models with real-time weather data, disaster intelligence, and automated alert generation to assist in disaster preparedness and emergency response.
+> **Advisory only — not an official warning system.** The application does not issue official weather warnings, evacuation orders, or verified route guidance. It must not be used as the sole basis for safety, travel, resource-deployment, or evacuation decisions. Check current India Meteorological Department (IMD) bulletins and follow instructions from the competent State/District Disaster Management Authority.
 
----
+## What the prototype does
 
-# 🚀 Features
+- Loads available Random Forest, XGBoost, Stacking, and Attention-LSTM model artifacts.
+- Combines available model outputs with hand-written weather heuristics into a 0–100 **model risk index**.
+- Displays the index in four dashboard bands and stores prediction history locally.
+- Reads weather inputs from configured WeatherAPI/Open-Meteo sources.
+- Generates manually reviewed advisory message drafts. A model score never triggers email or SMS automatically.
 
-## 🌧️ Hybrid AI Prediction Engine
+The displayed 0–100 value is a heuristic score, **not a calibrated probability**. Model disagreement is also displayed as an agreement indicator; it is not a statistical confidence interval.
 
-A multi-model prediction pipeline that combines:
+## Risk bands
 
-* 🌲 Random Forest
-* ⚡ XGBoost
-* 🧠 Stacking Ensemble
-* 🔄 LSTM Neural Network
+The shared mapping is implemented in src/prediction/risk_utils.py and boundary-tested in tests/test_risk.py.
 
-The models are trained on historical precipitation data and evaluated using standard classification metrics to improve prediction reliability.
+| Model risk index | Display band |
+| --- | --- |
+| 0–40 inclusive | LOW |
+| Greater than 40 through 65 inclusive | MODERATE |
+| Greater than 65 through 85 inclusive | HIGH |
+| Greater than 85 through 100 | SEVERE |
 
----
+The boundaries are strict at 40, 65, and 85: exactly 40 is LOW, exactly 65 is MODERATE, and exactly 85 is HIGH. These are inherited user-interface thresholds; they have **not** been selected or justified by a calibration study, cost-sensitive validation, or an official disaster-management standard.
 
-## 🤖 5-Agent AI Architecture
+The dashboard currently combines model-derived scores and rule-based heuristics (nominally 60% model output and 40% rule score). A hard-coded score floor is also applied when rainfall exceeds 150 mm and humidity exceeds 90%. Consequently, the final index should not be interpreted as a probability that a cloudburst will occur.
 
-CloudBurst employs a collaborative **multi-agent system**, where each agent performs a dedicated role in the prediction and decision-making process.
+## Validation status
 
-### 🌦️ Weather Monitoring Agent
+The committed metric JSON files are historical experiment outputs, not an independent future-period validation. The training scripts resample positive examples before splitting, generate some weather features synthetically, and use random or coordinate-sorted splits. The simulated-noise metrics include artificial feature perturbations and label flips. These results do not establish real-world precision, recall, warning lead time, or probability calibration.
 
-* Collects and monitors weather information.
-* Tracks rainfall intensity and abnormal weather patterns.
-* Generates weather summaries.
+The raw GPM/CSV training dataset is not included in this repository. The exact date coverage of the local source files therefore cannot be independently established from this checkout. There is currently no verified temporal holdout report and no stored Brier score, log loss, or expected calibration error.
 
-### ⚠️ Risk Assessment Agent
+See docs/model-validation.md for limitations. Once an untouched future-period dataset is available, the reproducible evaluator can generate the requested report:
 
-* Analyzes machine learning predictions.
-* Estimates cloudburst probability.
-* Classifies risk levels (Low, Medium, High, Extreme).
+~~~bash
+python scripts/evaluate_temporal.py \
+  --data /path/to/untouched_future_holdout.csv \
+  --model model/stacking_cloudburst_model.pkl \
+  --training-end-date YYYY-MM-DD
+~~~
 
-### 🚨 Emergency Response Agent
+The holdout file must contain only records later than the model's actual training end date, the binary label column, a timestamp (or year, month, day, and hour columns), and the exact feature columns expected by the selected saved model. Do not use a dataset that was sampled, oversampled, or used during model fitting.
 
-* Suggests emergency actions.
-* Provides evacuation recommendations.
-* Assists disaster management authorities.
+## Geographic and lead-time limits
 
-### 📢 Alert Generation Agent
+- The preprocessing scripts use different approximate Uttarakhand bounding boxes. The checked-in variants include latitude 28.5–31.5°N and longitude ranges of 77.0–81.0°E or 77.5–81.5°E. They are rectangular extraction windows, not validated administrative or hazard boundaries.
+- The HDF5 and prepared CSV input files are external/local data and are not committed here. Exact temporal coverage and completeness depend on the files supplied by the operator.
+- Satellite precipitation products are gridded estimates. They do not provide street-level conditions, local drainage, river-stage measurements, or verified slope/road status.
+- The dashboard may scan up to 12 forecast hours when a stacking model and hourly forecast inputs are available. It reports an internal screening signal when a forecast score exceeds 75; this lead time has not been validated against an independent event set.
+- The prototype has not been validated across all Himalayan regions, elevations, seasons, or extreme-event types.
 
-* Generates warning notifications.
-* Categorizes alerts based on severity.
-* Supports SMS and Email notifications.
+Dashboard route labels, assembly-point examples, population figures, and response scenarios are not verified operational information and are not presented as movement instructions. The system does not determine whether anyone should evacuate.
 
-### 📊 Decision Support Agent
+## Local setup
 
-* Combines outputs from all agents.
-* Produces an overall disaster situation report.
-* Supports informed decision-making during emergencies.
+### 1. Clone and create an environment
 
----
-
-## 🌍 Consensus Weather Data
-
-The system integrates weather information from multiple sources, including:
-
-* WeatherAPI
-* Open-Meteo
-
-An intelligent weighted consensus algorithm improves reliability before predictions are generated.
-
----
-
-## 📊 Data Processing Pipeline
-
-The preprocessing workflow includes:
-
-* Dataset extraction
-* Rainfall cleaning
-* Hourly rainfall generation
-* Feature engineering
-* Cloudburst labeling
-* Machine learning dataset preparation
-
----
-
-## 📈 Interactive Visualizations
-
-Generate rich visual insights including:
-
-* 🌧️ Rainfall Heatmaps
-* 📉 Rainfall Histograms
-* 📊 Daily Rainfall Trends
-* 📍 Regional Rainfall Analysis
-* 📈 Model Evaluation Metrics
-
----
-
-## 🗄️ Persistent Logging
-
-Prediction history is stored using **SQLite**, allowing users to:
-
-* View previous predictions
-* Analyze historical events
-* Monitor system performance over time
-
----
-
-## 📲 Multi-Channel Alert System
-
-CloudBurst automatically sends notifications through:
-
-* 📧 Email (SMTP)
-* 📱 SMS (Twilio)
-
-Alerts are generated whenever high-risk cloudburst conditions are detected.
-
----
-
-## 🖥️ Interactive Dashboard
-
-The Streamlit dashboard provides:
-
-* 🌦️ Live weather information
-* 📊 Cloudburst prediction results
-* 📈 Rainfall visualizations
-* 🤖 AI-generated recommendations
-* 🚨 Emergency alerts
-* 📋 Prediction history
-
----
-
-# 🛠️ Tech Stack
-
-### Programming
-
-* 🐍 Python
-
-### Machine Learning
-
-* Scikit-learn
-* TensorFlow / Keras
-* XGBoost
-
-### Data Processing
-
-* Pandas
-* NumPy
-
-### Visualization
-
-* Streamlit
-* Matplotlib
-* Plotly
-
-### Database
-
-* SQLite
-
-### APIs
-
-* WeatherAPI
-* Open-Meteo
-* Twilio
-* SMTP Email
-
-### AI
-
-* Multi-Agent AI System (5 Agents)
-
----
-
-# 📂 Project Structure
-
-```text
-cloudburst/
-│
-├── README.md
-├── requirements.txt
-├── .env.example
-├── .gitignore
-│
-├── data/
-│   ├── datasets/
-│   └── scripts/
-│
-├── models/
-│   ├── Random Forest
-│   ├── XGBoost
-│   ├── Stacking Ensemble
-│   └── LSTM
-│
-└── src/
-    ├── preprocessing/
-    ├── training/
-    ├── prediction/
-    └── visualization/
-```
-
----
-
-# 🛠️ Local Setup
-
-### 1️⃣ Clone the Repository
-
-```bash
-git clone https://github.com/Nandaninaulaa/cloudburst-intelligence-system.git
-
-cd cloudburst-intelligence-system
-```
-
-### 2️⃣ Create a Virtual Environment
-
-```bash
+~~~bash
+git clone https://github.com/Nandaninaulaa/Cloudburst-intelligence-System.git
+cd Cloudburst-intelligence-System
 python -m venv .venv
-```
+~~~
 
-**Windows**
+Activate the environment:
 
-```bash
+~~~bash
+# Windows
 .venv\Scripts\activate
-```
 
-**Linux/macOS**
-
-```bash
+# Linux/macOS
 source .venv/bin/activate
-```
+~~~
 
-### 3️⃣ Install Dependencies
+### 2. Install dependencies
 
-```bash
-pip install -r requirements.txt
-```
+~~~bash
+python -m pip install -r requirements.txt
+python -m pip install -r requirements-dev.txt
+~~~
 
-### 4️⃣ Configure Environment Variables
+### 3. Configure optional services
 
-Create a `.env` file using `.env.example`.
+Copy .env.example to .env and add only the credentials you intend to use. Never commit secrets. Email/SMS sending is a manual action and generated drafts are labelled as non-official advisories.
 
-```env
-WEATHER_API_KEY=your_key
-SENDER_EMAIL=your_email
-SENDER_PASS=your_app_password
+### 4. Run the dashboard
 
-TWILIO_SID=your_sid
-TWILIO_AUTH=your_auth
-TWILIO_PHONE=your_phone
-```
-
-### 5️⃣ Run the Application
-
-```bash
+~~~bash
 streamlit run src/prediction/app.py
-```
+~~~
 
----
+The dashboard expects compatible model artifacts under model/. Some datasets and model artifacts are not reproducible from this repository alone; obtain the exact training/evaluation data and model versions before attempting to reproduce historical scores.
 
-# ☁️ Deployment (Streamlit Cloud)
+## Tests
 
-Deploy CloudBurst easily using **Streamlit Cloud**.
+~~~bash
+python -m pytest -q
+~~~
 
-### Step 1
+The tests cover the strict risk-band boundaries, invalid score inputs, shared agent thresholds, and advisory-only agent outputs.
 
-Push your project to GitHub.
+## Project structure
 
-> ⚠️ Never commit your `.env` file.
+~~~text
+.
+├── docs/model-validation.md
+├── model/                 # Saved model artifacts and historical metric JSON
+├── scripts/evaluate_temporal.py
+├── src/
+│   ├── prediction/        # Streamlit app, agents, shared risk bands
+│   ├── preprocessing/     # GPM extraction and feature preparation
+│   └── training/          # Historical training scripts
+└── tests/
+~~~
 
-### Step 2
+## Important operational note
 
-Create a new Streamlit Cloud application linked to your repository.
-
-### Step 3
-
-Add your secrets in **Settings → Secrets**.
-
-```toml
-WEATHER_API_KEY="your_key"
-SENDER_EMAIL="your_email"
-SENDER_PASS="your_password"
-
-TWILIO_SID="your_sid"
-TWILIO_AUTH="your_auth"
-TWILIO_PHONE="your_phone"
-```
-
-### Step 4
-
-Deploy the application.
-
-Streamlit automatically installs all packages from `requirements.txt`.
-
----
-
-# 📊 Models Implemented
-
-| Model                | Purpose                          |
-| -------------------- | -------------------------------- |
-| 🌲 Random Forest     | Cloudburst classification        |
-| ⚡ XGBoost            | Gradient boosting prediction     |
-| 🧠 Stacking Ensemble | Improved prediction accuracy     |
-| 🔄 LSTM              | Time-series rainfall forecasting |
-
----
-
-## 📁 Dataset
-
-Large training datasets are not included in this repository due to GitHub size limits.
-
-To run the project:
-
-1. Download the datasets from the provided link.
-2. Place them inside the `data/` directory.
-
-A small sample dataset is included for testing.
-
----
-
-# 🔮 Future Improvements
-
-* 🛰️ Satellite imagery integration
-* 🌍 IMD and NASA GPM live data support
-* 🗺️ GIS-based hazard mapping
-* 📱 Mobile application
-* ☁️ Cloud deployment
-* 🔔 Push notification support
-* 🤖 Enhanced multi-agent collaboration
-* 📈 Real-time disaster monitoring dashboard
-
----
-
-# 👩‍💻 Author
-
-## **Nandani Naula**
-
-🎓 **B.Tech Computer Science & Engineering (Artificial Intelligence & Machine Learning)**
-
-💻 **AI/ML Engineer • Full Stack Developer • Agentic AI • Deep Learning • Disaster Intelligence**
-
-🔗 **GitHub:** https://github.com/Nandaninaulaa
-
----
-
-# ⭐ Support
-
-If you found this project useful, consider giving it a **⭐ Star** on GitHub. Your support helps improve the project and encourages future development.
+Use official forecasts and instructions from IMD and the competent local disaster-management authorities. Do not use the prototype's score, generated message, sample route data, or estimated lead time as an official warning, evacuation instruction, or assurance of safety.
