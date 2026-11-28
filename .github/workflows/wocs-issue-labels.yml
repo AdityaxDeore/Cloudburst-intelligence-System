@@ -1,0 +1,83 @@
+name: Set up WOCS issue labels
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/wocs-issue-labels.yml
+  workflow_dispatch:
+
+permissions:
+  issues: write
+  contents: read
+
+jobs:
+  labels:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create labels and label existing open issues
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const labels = [
+              { name: "level 1", color: "0E8A16", description: "Beginner contribution — 2 points" },
+              { name: "level 2", color: "FBCA04", description: "Intermediate contribution — 5 points" },
+              { name: "level 3", color: "D93F0B", description: "Advanced contribution — 11 points" },
+              { name: "bugs", color: "D73A4A", description: "Bug fixes and defect investigations" },
+              { name: "architectures", color: "5319E7", description: "Architecture, design, and structural improvements" },
+              { name: "major features", color: "0052CC", description: "Major user-facing or platform features" }
+            ];
+
+            const existing = await github.paginate(
+              github.rest.issues.listLabelsForRepo,
+              { ...context.repo, per_page: 100 }
+            );
+            const existingNames = new Set(existing.map(label => label.name));
+
+            for (const label of labels) {
+              if (!existingNames.has(label.name)) {
+                await github.rest.issues.createLabel({
+                  ...context.repo,
+                  ...label
+                });
+              }
+            }
+
+            // Difficulty levels follow the issue descriptions and point tiers.
+            const levelMap = {
+              1: ["level 2", "bugs"],
+              2: ["level 3", "architectures", "major features"],
+              3: ["level 3", "major features"],
+              4: ["level 2"],
+              5: ["level 2", "bugs"],
+              8: ["level 2", "bugs"],
+              9: ["level 2", "bugs"],
+              10: ["level 2", "bugs"],
+              11: ["level 3", "bugs"],
+              12: ["level 2", "bugs"],
+              13: ["level 1"],
+              14: ["level 1"],
+              15: ["level 1"],
+              16: ["level 2", "bugs"],
+              17: ["level 2", "bugs"],
+              18: ["level 2"],
+              19: ["level 2", "major features"],
+              20: ["level 3", "architectures", "major features"],
+              21: ["level 3", "architectures", "major features"],
+              22: ["level 3", "architectures", "major features"]
+            };
+
+            for (const issue of await github.paginate(
+              github.rest.issues.listForRepo,
+              { ...context.repo, state: "open", per_page: 100 }
+            )) {
+              if (issue.pull_request) continue;
+              const additions = levelMap[issue.number];
+              if (additions?.length) {
+                await github.rest.issues.addLabels({
+                  ...context.repo,
+                  issue_number: issue.number,
+                  labels: additions
+                });
+              }
+            }
