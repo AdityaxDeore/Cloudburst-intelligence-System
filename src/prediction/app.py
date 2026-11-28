@@ -1102,7 +1102,7 @@ with h2:
             {risk_label(probability)}
         </div>
         <div style="font-size:0.63rem;font-weight:600;margin-top:0.22rem;color:#64748b;">
-            Model agreement: <span style="color:{conf_color};font-weight:700;">{conf_label} ({conf_score:.0f}%)</span>
+            Model agreement: <span style="color:{conf_color};font-weight:700;">{conf_label} ({conf_score:.0f}/100, heuristic)</span>
         </div>
     </div>
     """, unsafe_allow_html=True)
@@ -1409,7 +1409,7 @@ with tab1:
                     f'<td style="padding:0.6rem 0.9rem;text-align:center;color:#334155;">'
                     f'{_r["temp"]:.0f}°C</td>'
                     f'<td style="padding:0.6rem 0.9rem;text-align:center;color:#334155;">'
-                    f'{_r["humidity"]:.0f}/100</td>'
+                    f'{_r["humidity"]:.0f}%</td>'
                     f'<td style="padding:0.6rem 0.9rem;text-align:center;font-family:JetBrains Mono,monospace;">'
                     f'{_r["precip"]:.1f} mm</td>'
                     f'<td style="padding:0.6rem 0.9rem;text-align:center;font-family:JetBrains Mono,monospace;'
