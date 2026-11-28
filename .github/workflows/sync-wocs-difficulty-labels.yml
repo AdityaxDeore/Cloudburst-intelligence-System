@@ -1,0 +1,112 @@
+name: Sync WOCS Difficulty Labels
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/sync-wocs-difficulty-labels.yml"
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+jobs:
+  sync-labels:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create or update difficulty labels
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+
+            const labels = [
+              {
+                name: "beginner",
+                color: "0E8A16",
+                description: "2 pts — Documentation, typo fixes, and good-first-issue PRs"
+              },
+              {
+                name: "intermediate",
+                color: "1D76DB",
+                description: "5 pts — Bug fixes, tests, and small feature work"
+              },
+              {
+                name: "advanced",
+                color: "6F42C1",
+                description: "11 pts — Major features, refactors, and architecture work"
+              }
+            ];
+
+            for (const label of labels) {
+              try {
+                await github.rest.issues.getLabel({
+                  owner,
+                  repo,
+                  name: label.name
+                });
+
+                await github.rest.issues.updateLabel({
+                  owner,
+                  repo,
+                  name: label.name,
+                  color: label.color,
+                  description: label.description
+                });
+
+                core.info("Updated label: " + label.name);
+              } catch (error) {
+                if (error.status !== 404) throw error;
+
+                await github.rest.issues.createLabel({
+                  owner,
+                  repo,
+                  name: label.name,
+                  color: label.color,
+                  description: label.description
+                });
+
+                core.info("Created label: " + label.name);
+              }
+            }
+
+            // Add the matching difficulty label to newly-created WOCS issues
+            // whose titles start with [Beginner], [Intermediate], or [Advanced].
+            const titleRules = [
+              { prefix: "[Beginner", label: "beginner" },
+              { prefix: "[Intermediate", label: "intermediate" },
+              { prefix: "[Advanced", label: "advanced" }
+            ];
+
+            const openIssues = await github.paginate(
+              github.rest.issues.listForRepo,
+              { owner, repo, state: "open", per_page: 100 }
+            );
+
+            for (const issue of openIssues) {
+              if (issue.pull_request) continue;
+
+              const hasWocs = (issue.labels || []).some(
+                (item) => item.name.toLowerCase() === "wocs"
+              );
+              if (!hasWocs) continue;
+
+              const rule = titleRules.find((item) =>
+                issue.title.toLowerCase().startsWith(item.prefix.toLowerCase())
+              );
+              if (!rule) continue;
+
+              const hasDifficulty = (issue.labels || []).some(
+                (item) => ["beginner", "intermediate", "advanced"].includes(item.name.toLowerCase())
+              );
+              if (hasDifficulty) continue;
+
+              await github.rest.issues.addLabels({
+                owner,
+                repo,
+                issue_number: issue.number,
+                labels: [rule.label]
+              });
+
+              core.info("Applied " + rule.label + " to issue #" + issue.number);
+            }
