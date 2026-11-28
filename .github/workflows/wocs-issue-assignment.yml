@@ -1,0 +1,175 @@
+name: WOCS Issue Assignment Bot
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  issues: write
+
+# Serialize claim attempts so the same issue cannot be claimed concurrently.
+concurrency:
+  group: wocs-issue-assignment-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  manage-assignment:
+    if: ${{ github.event.issue.pull_request == null }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Process assignment command
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const issueNumber = context.issue.number;
+            const comment = context.payload.comment;
+            const actor = comment.user.login;
+            const command = comment.body.trim().toLowerCase();
+
+            if (comment.user.type === "Bot") return;
+            if (!["/assign", "/unassign", "/help"].includes(command)) return;
+
+            const reply = (body) =>
+              github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number: issueNumber,
+                body,
+              });
+
+            const { data: issue } = await github.rest.issues.get({
+              owner,
+              repo,
+              issue_number: issueNumber,
+            });
+
+            if (command === "/help") {
+              await reply(
+                "🤖 **CloudBurst WOCS bot commands**\n\n" +
+                "- /assign — claim an open issue labelled wocs (a verifiable repository star is required).\n" +
+                "- /unassign — release an issue assigned to you.\n" +
+                "- /help — show these commands.\n\n" +
+                "Each contributor may hold **one open issue at a time**, and each issue may have **one assignee**. " +
+                "Closing your issue releases your active slot."
+              );
+              return;
+            }
+
+            if (command === "/unassign") {
+              const isAssignee = (issue.assignees || []).some(
+                (assignee) => assignee.login.toLowerCase() === actor.toLowerCase()
+              );
+
+              if (!isAssignee) {
+                await reply("@" + actor + ", you are not assigned to this issue, so there is nothing to release.");
+                return;
+              }
+
+              await github.rest.issues.removeAssignees({
+                owner,
+                repo,
+                issue_number: issueNumber,
+                assignees: [actor],
+              });
+
+              await reply("✅ @" + actor + ", you have been unassigned from this issue. You may now request another WOCS issue.");
+              return;
+            }
+
+            if (issue.state !== "open") {
+              await reply("@" + actor + ", only open issues can be assigned. This issue is currently closed.");
+              return;
+            }
+
+            const hasWocsLabel = (issue.labels || []).some(
+              (label) => (typeof label === "string" ? label : label.name).toLowerCase() === "wocs"
+            );
+
+            if (!hasWocsLabel) {
+              await reply("@" + actor + ", the assignment bot only handles issues labelled wocs.");
+              return;
+            }
+
+            if ((issue.assignees || []).length > 0) {
+              const owners = issue.assignees.map((assignee) => "@" + assignee.login).join(", ");
+              await reply("@" + actor + ", this issue is already assigned to " + owners + ". Each issue can have only one assignee.");
+              return;
+            }
+
+            // Require the requesting user's account to appear in this repository's
+            // stargazer listing. GitHub cannot expose stars hidden by profile privacy.
+            let hasStarred = false;
+
+            try {
+              for await (const page of github.paginate.iterator(
+                github.rest.activity.listStargazersForRepo,
+                { owner, repo, per_page: 100 }
+              )) {
+                if (page.data.some((stargazer) => stargazer.login.toLowerCase() === actor.toLowerCase())) {
+                  hasStarred = true;
+                  break;
+                }
+              }
+            } catch (error) {
+              core.error("Unable to verify repository star: " + error.message);
+              await reply(
+                "@" + actor + ", I couldn't verify your repository star with GitHub.\n\n" +
+                "Please make sure your star is publicly visible, then try `/assign` again. " +
+                "If you believe this is a GitHub API or profile-privacy issue, contact the repository maintainer for manual review.\n\n" +
+                "⭐ [Star CloudBurst Intelligence System](https://github.com/Nandaninaulaa/Cloudburst-intelligence-System)"
+              );
+              return;
+            }
+
+            if (!hasStarred) {
+              await reply(
+                "@" + actor + ", a **repository star is required before issue assignment**.\n\n" +
+                "1. [Star CloudBurst Intelligence System](https://github.com/Nandaninaulaa/Cloudburst-intelligence-System).\n" +
+                "2. Make sure the star is publicly visible on your GitHub profile.\n" +
+                "3. Return here and comment `/assign` again.\n\n" +
+                "GitHub may hide stars for private profiles, so the bot can only verify stars visible in the repository's stargazer list."
+              );
+              return;
+            }
+
+            // Check any other open issue assigned to this contributor.
+            const assignedIssues = await github.paginate(
+              github.rest.issues.listForRepo,
+              {
+                owner,
+                repo,
+                state: "open",
+                assignee: actor,
+                per_page: 100,
+              }
+            );
+
+            const activeIssue = assignedIssues.find(
+              (item) => !item.pull_request && item.number !== issueNumber
+            );
+
+            if (activeIssue) {
+              await reply(
+                "@" + actor + ", you already have an active assignment: [#" +
+                activeIssue.number + " " + activeIssue.title + "](" + activeIssue.html_url + ").\n\n" +
+                "Please finish and close it, or comment /unassign on that issue before claiming another."
+              );
+              return;
+            }
+
+            await github.rest.issues.addAssignees({
+              owner,
+              repo,
+              issue_number: issueNumber,
+              assignees: [actor],
+            });
+
+            await reply(
+              "🎉 @" + actor + ", you are now assigned to [#" +
+              issue.number + " " + issue.title + "](" + issue.html_url + ")!\n\n" +
+              "Please read the contribution guide and keep your PR focused on this issue. " +
+              "When your PR is merged, include the text Closes #" + issue.number +
+              " in its description to close the issue and release your slot.\n\n" +
+              "⭐ Thanks for starring CloudBurst Intelligence System!"
+            );

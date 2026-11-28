@@ -1,4 +1,3 @@
-
 # Contributing to CloudBurst Intelligence System 🌩️
 
 Thank you for your interest in contributing to CloudBurst!
@@ -13,9 +12,8 @@ Before contributing:
 
 - Read the project README.
 - Explore the existing project structure.
-- Check available GitHub issues.
-- Comment on an issue before starting work.
-- Wait for maintainer approval or assignment.
+- Check the open GitHub issues labelled `wocs`.
+- Read the issue description and acceptance criteria before claiming it.
 
 ## 2. Development Setup
 
@@ -71,15 +69,35 @@ Never commit your `.env` file or expose API keys.
 streamlit run src/prediction/app.py
 ```
 
-## 3. Working on an Issue
+## 3. Claiming a WOCS Issue
 
-1. Find an open issue.
-2. Read its problem statement and acceptance criteria.
-3. Comment explaining your proposed approach.
-4. Wait for maintainer approval or assignment.
-5. Work only on the agreed scope.
+The WOCS Issue Assignment Bot manages issue claims.
 
-Avoid working on issues already assigned to someone else.
+### Before requesting an assignment
+
+1. Star the [CloudBurst Intelligence System repository](https://github.com/Nandaninaulaa/Cloudburst-intelligence-System).
+2. Make sure your star is publicly visible so the bot can verify it.
+3. Choose an open issue labelled `wocs`.
+4. Read its description and acceptance criteria.
+5. Comment with the exact command `/assign`.
+
+The bot assigns the issue only if:
+
+- Your repository star is visible in GitHub's stargazer listing.
+- The issue is open, labelled `wocs`, and unassigned.
+- You do not already have another open issue assigned in this repository.
+
+Each contributor may hold **one open issue at a time**, and each issue may have **one assignee**.
+
+### Bot commands
+
+- `/assign` — request an eligible open WOCS issue.
+- `/unassign` — release an issue currently assigned to you.
+- `/help` — display the bot commands.
+
+To request a different issue, first close your completed issue or comment `/unassign` on the issue you are releasing. When submitting a PR, include `Closes #ISSUE_NUMBER` in the description so GitHub closes the issue when the PR is merged.
+
+**Star visibility note:** GitHub's API may not expose stars hidden by profile privacy settings. The bot can verify only stars returned by the repository's stargazer list. If you have starred the repository but verification fails, contact the maintainer for manual review.
 
 ## 4. Branch Naming
 
@@ -128,7 +146,9 @@ Your pull request should include:
 
 Link the issue using:
 
+```text
 Closes #ISSUE_NUMBER
+```
 
 Keep pull requests focused and avoid unrelated changes.
 
