@@ -615,6 +615,8 @@ def predict_for_watchlist(name, lat, lon, now_dt):
     }
 
 def send_alert(subject, body, recipients):
+    if not recipients:
+        return False, "Add at least one email recipient before sending an advisory."
     try:
         srv = smtplib.SMTP("smtp.gmail.com", 587)
         srv.starttls(); srv.login(SENDER_EMAIL, SENDER_PASS)
@@ -695,152 +697,6 @@ SCENARIOS = {
 }
 
 # ═══════════════════════════════════════════════════════════
-# LOCATION-AWARE EVACUATION DATABASE
-# ═══════════════════════════════════════════════════════════
-LOCATION_EVAC_DATA = {
-    "kedarnath": {
-        "routes": [
-            {"id": "R1", "name": "Kedarnath → Gaurikund helicopter corridor", "status": "OPEN"},
-            {"id": "R2", "name": "Gaurikund → Sonprayag motor road (uphill only)", "status": "CAUTION"},
-            {"id": "R3", "name": "Triyuginarayan alternate foot trail", "status": "OPEN"},
-        ],
-        "assembly": ["Sonprayag Bus Terminal (1829m)", "Agastmuni Community Hall", "Rudraprayag District HQ"],
-        "blocked": ["Mandakini riverbank path (High Flood Risk)", "NH-107 river-level stretch (Landslide Hazard)", "Kedarnath valley floor trail (Debris flow risk)"],
-        "sms_evac": "EVACUATE via R1, R3",
-        "sms_avoid": "Avoid: Mandakini riverbank, NH-107 stretch",
-        "sms_assembly": "Sonprayag Bus Terminal",
-        "pa_routes": "R1 (helicopter corridor) or R3 (foot trail)",
-        "pa_assembly": "Sonprayag Bus Terminal",
-        "pa_avoid": "riverbank and landslide zones",
-        "press_dest": "Sonprayag Bus Terminal",
-    },
-    "haridwar": {
-        "routes": [
-            {"id": "R1", "name": "Haridwar → Roorkee via NH-334 (elevated stretch)", "status": "OPEN"},
-            {"id": "R2", "name": "Har ki Pauri → Upper Town via Shyampur Road", "status": "OPEN"},
-            {"id": "R3", "name": "Bypass Road → BHEL Township (flood-safe)", "status": "OPEN"},
-            {"id": "R4", "name": "Ganga Canal road (low-lying)", "status": "BLOCKED"},
-        ],
-        "assembly": ["Roorkee Sports Stadium", "BHEL Community Centre", "Haridwar Govt Degree College Grounds"],
-        "blocked": ["Ganga canal road (flood zone)", "Har ki Pauri ghats (submersion risk)", "Railway underpass NH-334 (waterlogging)"],
-        "sms_evac": "EVACUATE via R1, R2, R3",
-        "sms_avoid": "Avoid: Har ki Pauri ghats, canal road",
-        "sms_assembly": "Roorkee Sports Stadium",
-        "pa_routes": "R1 (NH-334 elevated) or R2 (Shyampur Road)",
-        "pa_assembly": "Roorkee Sports Stadium or BHEL Community Centre",
-        "pa_avoid": "Ganga ghats, canal roads and railway underpasses",
-        "press_dest": "Roorkee Sports Stadium",
-    },
-    "dehradun": {
-        "routes": [
-            {"id": "R1", "name": "Dehradun → Sahastradhara Road (elevated ridge)", "status": "OPEN"},
-            {"id": "R2", "name": "Rajpur Road → Mussoorie bypass (uphill)", "status": "OPEN"},
-            {"id": "R3", "name": "Haridwar bypass NH-72A (plains-bound)", "status": "CAUTION"},
-        ],
-        "assembly": ["Parade Ground, Dehradun", "FRI Grounds (elevated)", "Jolly Grant Airport Zone"],
-        "blocked": ["Rispana river banks (flash flood corridor)", "Song river flood plain stretches", "Bindal nala crossings (debris risk)"],
-        "sms_evac": "EVACUATE via R1, R2",
-        "sms_avoid": "Avoid: Rispana & Bindal river banks",
-        "sms_assembly": "Parade Ground Dehradun",
-        "pa_routes": "R1 (Sahastradhara ridge) or R2 (Rajpur Road uphill)",
-        "pa_assembly": "Parade Ground or FRI Grounds",
-        "pa_avoid": "Rispana and Bindal river banks and all low-lying nalas",
-        "press_dest": "Parade Ground, Dehradun",
-    },
-    "rishikesh": {
-        "routes": [
-            {"id": "R1", "name": "Rishikesh → Haridwar via NH-58 (plains-bound)", "status": "OPEN"},
-            {"id": "R2", "name": "Muni ki Reti → Shivpuri elevated road", "status": "CAUTION"},
-            {"id": "R3", "name": "Lakshman Jhula → Narendra Nagar ridge trail", "status": "OPEN"},
-        ],
-        "assembly": ["Rishikesh Bus Stand (Ghanta Ghar)", "Triveni Ghat elevated zone", "AIIMS Rishikesh Campus"],
-        "blocked": ["Ram Jhula / Lakshman Jhula suspension bridges (flood risk)", "Ganga ghats (submersion + flash flood)", "Choliyari nala crossings"],
-        "sms_evac": "EVACUATE via R1, R3",
-        "sms_avoid": "Avoid: Ram Jhula, Lakshman Jhula, all ghats",
-        "sms_assembly": "Rishikesh Bus Stand",
-        "pa_routes": "R1 (NH-58 plains) or R3 (Narendra Nagar ridge trail)",
-        "pa_assembly": "Rishikesh Bus Stand (Ghanta Ghar) or AIIMS campus",
-        "pa_avoid": "Ganga ghats, suspension bridges and nala crossings",
-        "press_dest": "Rishikesh Bus Stand",
-    },
-    "haldwani": {
-        "routes": [
-            {"id": "R1", "name": "Haldwani → Bareilly via NH-74 (plains-bound)", "status": "OPEN"},
-            {"id": "R2", "name": "Kathgodam → Ramnagar road (elevated foothills)", "status": "OPEN"},
-            {"id": "R3", "name": "Haldwani bypass → Rudrapur industrial zone", "status": "CAUTION"},
-        ],
-        "assembly": ["Haldwani Railway Station Grounds", "Gaula River Relief Camp (elevated bank)", "Kumaon University Sports Ground"],
-        "blocked": ["Gaula riverbed tracks (flash flood corridor)", "Low-lying Banbhoolpura settlements (inundation risk)", "Nainital road near Kathgodam nala (debris risk)"],
-        "sms_evac": "EVACUATE via R1, R2",
-        "sms_avoid": "Avoid: Gaula riverbed, Banbhoolpura, Kathgodam nala",
-        "sms_assembly": "Haldwani Railway Station Grounds",
-        "pa_routes": "R1 (NH-74 plains-bound) or R2 (Kathgodam foothills road)",
-        "pa_assembly": "Haldwani Railway Station Grounds or Kumaon University Grounds",
-        "pa_avoid": "Gaula riverbed, low-lying Banbhoolpura area and all nala crossings",
-        "press_dest": "Haldwani Railway Station Grounds",
-    },
-    "kullu": {
-        "routes": [
-            {"id": "R1", "name": "Kullu → Bhuntar via NH-3 (valley floor — use only if open)", "status": "CAUTION"},
-            {"id": "R2", "name": "Bijli Mahadev ridge road → Bajaura elevated stretch", "status": "OPEN"},
-            {"id": "R3", "name": "Raison → Paddhar alternate hill road", "status": "OPEN"},
-        ],
-        "assembly": ["Bhuntar Airport Relief Zone", "Kullu Dussehra Ground (elevated)", "Bajaura HRTC Bus Depot"],
-        "blocked": ["Beas river embankment road (extreme flood risk)", "NH-3 Aut tunnel approach (landslide zone)", "Parvati valley junction (debris flow)"],
-        "sms_evac": "EVACUATE via R2, R3",
-        "sms_avoid": "Avoid: Beas river embankment, Aut tunnel, Parvati valley",
-        "sms_assembly": "Bhuntar Airport Relief Zone",
-        "pa_routes": "R2 (Bijli Mahadev ridge road) or R3 (Raison alternate hill road)",
-        "pa_assembly": "Bhuntar Airport Relief Zone or Kullu Dussehra Ground",
-        "pa_avoid": "Beas river embankment, Aut tunnel approach and Parvati valley roads",
-        "press_dest": "Bhuntar Airport Relief Zone",
-    },
-    "delhi": {
-        "routes": [
-            {"id": "R1", "name": "Yamuna flood plain → Ring Road elevated expressway", "status": "OPEN"},
-            {"id": "R2", "name": "Low-lying areas → Delhi Metro elevated corridors (shelter)", "status": "OPEN"},
-            {"id": "R3", "name": "Outer Ring Road bypass → Noida / Gurgaon exit", "status": "OPEN"},
-        ],
-        "assembly": ["Indira Gandhi Indoor Stadium", "Ramlila Maidan (elevated zone)", "DDA Sports Complex, Saket"],
-        "blocked": ["Yamuna floodplain roads (ITO–Majnu ka Tila stretch)", "Nizamuddin railway underpass (waterlogging)", "Low-lying Civil Lines pocket streets"],
-        "sms_evac": "EVACUATE via R1, R3",
-        "sms_avoid": "Avoid: Yamuna floodplain, Nizamuddin underpass",
-        "sms_assembly": "Indira Gandhi Indoor Stadium",
-        "pa_routes": "R1 (Ring Road elevated) or R3 (Outer Ring Road)",
-        "pa_assembly": "Indira Gandhi Indoor Stadium or Ramlila Maidan",
-        "pa_avoid": "Yamuna floodplain roads and low-lying underpasses",
-        "press_dest": "Indira Gandhi Indoor Stadium",
-    },
-}
-
-# Generic fallback for unrecognised locations
-_EVAC_GENERIC = {
-    "routes": [
-        {"id": "R1", "name": "Primary highway to nearest safe town", "status": "OPEN"},
-        {"id": "R2", "name": "Elevated alternate road (avoid valley floor)", "status": "CAUTION"},
-        {"id": "R3", "name": "Secondary district road to relief camp", "status": "OPEN"},
-    ],
-    "assembly": ["District HQ Relief Camp", "Nearest govt school / college grounds", "Local police station compound"],
-    "blocked": ["All riverbank paths (flood corridor)", "Low-lying underpasses and nalas", "Valley floor roads in heavy rain"],
-    "sms_evac": "EVACUATE via R1, R3",
-    "sms_avoid": "Avoid: all river banks and low-lying roads",
-    "sms_assembly": "District HQ Relief Camp",
-    "pa_routes": "R1 (primary highway) or R3 (district road)",
-    "pa_assembly": "District HQ Relief Camp or nearest school grounds",
-    "pa_avoid": "all river bank paths and low-lying nala crossings",
-    "press_dest": "District HQ Relief Camp",
-}
-
-def get_evac_data(loc_name: str) -> dict:
-    """Return the best-matching evacuation data dict for the given location name."""
-    loc_lower = loc_name.lower()
-    for key in LOCATION_EVAC_DATA:
-        if key in loc_lower:
-            return LOCATION_EVAC_DATA[key]
-    return _EVAC_GENERIC
-
-
-# ═══════════════════════════════════════════════════════════
 # SIDEBAR
 # ═══════════════════════════════════════════════════════════
 with st.sidebar:
@@ -884,19 +740,17 @@ with st.sidebar:
                                     label_visibility="collapsed")
         city = ""; auto_refresh = False
 
-    slabel("Alert Recipients")
-    emails_raw = st.text_area("Emails Input", "bohravibha50@gmail.com",
+    slabel("Optional advisory email recipients")
+    emails_raw = st.text_area("Emails Input", "",
                               label_visibility="collapsed", height=72)
     recipients = [e.strip() for e in emails_raw.splitlines() if e.strip()]
 
-    slabel("SMS Alert Number")
-    sms_raw = st.text_input("SMS Input", "+919548974225", label_visibility="collapsed")
+    slabel("Optional advisory SMS recipient")
+    sms_raw = st.text_input("SMS Input", "", label_visibility="collapsed")
     sms_number = sms_raw.strip() if sms_raw else None
 
-    slabel("Manual advisory message threshold")
-    threshold = st.slider("Threshold Slider", 10, 90, 60, 5, label_visibility="collapsed")
+    st.caption("Model-score thresholds never dispatch notifications automatically.")
 
-    st.markdown("<div style='height:0.8rem'></div>", unsafe_allow_html=True)
     run = st.button("⚡  Run Prediction", use_container_width=True)
     rst = st.button("↺  Reset",           use_container_width=True)
 
@@ -1241,14 +1095,14 @@ with h2:
     <div style="text-align:right;padding:1.4rem 0 0.8rem;">
         <div style="font-family:'JetBrains Mono',monospace;font-size:2.5rem;
                     font-weight:700;color:{risk_color(probability)};line-height:1;">
-            {probability:.0f}%
+            {probability:.0f}/100
         </div>
         <div style="font-size:0.68rem;font-weight:700;letter-spacing:0.1em;
                     color:{risk_color(probability)};text-transform:uppercase;margin-top:0.15rem;">
             {risk_label(probability)}
         </div>
         <div style="font-size:0.63rem;font-weight:600;margin-top:0.22rem;color:#64748b;">
-            Conf: <span style="color:{conf_color};font-weight:700;">{conf_label} ({conf_score:.0f}%)</span>
+            Model agreement: <span style="color:{conf_color};font-weight:700;">{conf_label} ({conf_score:.0f}%)</span>
         </div>
     </div>
     """, unsafe_allow_html=True)
@@ -1379,7 +1233,7 @@ with tab1:
             <div style="display:flex;align-items:center;gap:0.6rem;">
                 {risk_badge(probability)}
                 <span style="font-family:'JetBrains Mono',monospace;font-size:1.45rem;
-                             font-weight:700;color:{risk_color(probability)};">{probability:.1f}%</span>
+                             font-weight:700;color:{risk_color(probability)};">{probability:.1f}/100</span>
             </div>
         </div>
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.8rem;font-size:0.75rem;color:#64748b;">
@@ -1409,14 +1263,14 @@ with tab1:
     with ce1:
         st.markdown(f"""
         <div style="font-size:0.8rem;color:#64748b;padding-top:0.5rem;">
-            📧 Threshold: <b style="color:#0f172a;">{threshold}%</b> &nbsp;·&nbsp;
+            📧 Manual advisory delivery &nbsp;·&nbsp;
             Recipients: <b style="color:#0f172a;">{len(recipients)}</b> &nbsp;·&nbsp;
-            Current risk: <b style="color:{risk_color(probability)};">{probability:.1f}%</b>
+            Current model index: <b style="color:{risk_color(probability)};">{probability:.1f}/100</b>
             &nbsp;·&nbsp; model score only; manual advisory sending is separate
         </div>
         """, unsafe_allow_html=True)
     with ce2:
-        if st.button("📧📱 Send Alert Now"):
+        if st.button("📧 Send advisory manually"):
             body = (
                 "MODEL-GENERATED ADVISORY ONLY — NOT AN OFFICIAL WARNING.\n"
                 f"Location: {location_name}\n"
@@ -1444,7 +1298,7 @@ with tab1:
         """, unsafe_allow_html=True)
 
     # Log entry (Persistent)
-    save_prediction(location_name, f"{base:.1f} mm", f"{probability:.1f}%", risk_label(probability))
+    save_prediction(location_name, f"{base:.1f} mm", f"risk index {probability:.1f}/100", risk_label(probability))
 
     # ══════════════════════════════════════════════════════
     # MULTI-LOCATION WATCHLIST MONITORING TABLE
@@ -1473,9 +1327,9 @@ with tab1:
 
             # ── Summary Card ──────────────────────────────────────────
             _top = _wl_results[0]
-            _alert_count = sum(1 for r in _wl_results if r["probability"] > 85)
+            _severe_count = sum(1 for r in _wl_results if r["probability"] > RISK_THRESHOLDS["severe"])
             _risk_icons = {"SEVERE": "🔴", "HIGH": "🟠", "MODERATE": "🟡", "LOW": "🟢"}
-            _status_labels = {"SEVERE": "CRITICAL", "HIGH": "ALERT", "MODERATE": "ALERT", "LOW": "NORMAL"}
+            _status_labels = {"SEVERE": "Severe score", "HIGH": "High score", "MODERATE": "Moderate score", "LOW": "Low score"}
             _top_status_icon = _risk_icons.get(_top["risk"], "🟢")
             _top_status_label = _status_labels.get(_top["risk"], "NORMAL")
 
@@ -1483,7 +1337,7 @@ with tab1:
             _smry_data = [
                 ("Monitored",             str(len(_wl_results)),        "locations"),
                 ("Highest Risk Location",  _top["name"],                  ""),
-                ("Peak Probability",      f"{_top['probability']:.0f}%", ""),
+                ("Peak model risk index",      f"{_top['probability']:.0f}/100", ""),
                 ("System Status",         f"{_top_status_icon} {_top_status_label}", ""),
             ]
             _smry_colors = ["#2563eb", "#1e3a5f", risk_color(_top["probability"]), risk_color(_top["probability"])]
@@ -1502,11 +1356,11 @@ with tab1:
                     </div>
                     """, unsafe_allow_html=True)
 
-            if _alert_count > 0:
+            if _severe_count > 0:
                 st.markdown(
                     f'<div style="background:#fef2f2;border-left:4px solid #dc2626;border-radius:8px;'
                     f'padding:0.7rem 1.1rem;margin-bottom:0.8rem;font-size:0.82rem;color:#dc2626;font-weight:700;">'
-                    f'⚠ ALERT GENERATED — {_alert_count} watchlist location(s) exceed 85% risk threshold!</div>',
+                    f'⚠ {_severe_count} watchlist location(s) are in the severe model-score band. This is not an official alert.</div>',
                     unsafe_allow_html=True
                 )
 
@@ -1528,8 +1382,8 @@ with tab1:
                         ("Temp",        "center"),
                         ("Humidity",    "center"),
                         ("Rainfall",    "center"),
-                        ("Probability", "center"),
-                        ("Confidence",  "center"),
+                        ("Risk index", "center"),
+                        ("Model agreement",  "center"),
                         ("Risk",        "center"),
                     ]
                 )
@@ -1545,8 +1399,8 @@ with tab1:
                 _ico  = _risk_icons.get(_rlbl, "⚪")
                 _alert_badge = (
                     " <span style='font-size:0.58rem;background:#fee2e2;color:#dc2626;"
-                    "padding:1px 5px;border-radius:4px;font-weight:700;'>⚠ ALERT</span>"
-                    if _r["probability"] > 85 else ""
+                    "padding:1px 5px;border-radius:4px;font-weight:700;'>SEVERE SCORE</span>"
+                    if _r["probability"] > RISK_THRESHOLDS["severe"] else ""
                 )
                 _tbl_rows += (
                     f'<tr style="background:{_bg};border-bottom:1px solid #f1f5f9;">'
@@ -1555,15 +1409,15 @@ with tab1:
                     f'<td style="padding:0.6rem 0.9rem;text-align:center;color:#334155;">'
                     f'{_r["temp"]:.0f}°C</td>'
                     f'<td style="padding:0.6rem 0.9rem;text-align:center;color:#334155;">'
-                    f'{_r["humidity"]:.0f}%</td>'
+                    f'{_r["humidity"]:.0f}/100</td>'
                     f'<td style="padding:0.6rem 0.9rem;text-align:center;font-family:JetBrains Mono,monospace;">'
                     f'{_r["precip"]:.1f} mm</td>'
                     f'<td style="padding:0.6rem 0.9rem;text-align:center;font-family:JetBrains Mono,monospace;'
-                    f'color:{_rc};font-weight:700;">{_r["probability"]:.0f}%</td>'
+                    f'color:{_rc};font-weight:700;">{_r["probability"]:.0f}/100</td>'
                     f'<td style="padding:0.6rem 0.9rem;text-align:center;">'
                     f'<span style="background:{_r["confidence_color"]}22;color:{_r["confidence_color"]};font-size:0.61rem;font-weight:700;'
                     f'letter-spacing:0.07em;padding:0.18rem 0.55rem;border-radius:99px;">'
-                    f'{_r["confidence_label"]} ({_r["confidence_score"]:.0f}%)</span></td>'
+                    f'{_r["confidence_label"]} ({_r["confidence_score"]:.0f}/100 heuristic)</span></td>'
                     f'<td style="padding:0.6rem 0.9rem;text-align:center;">'
                     f'<span style="background:{_rb};color:{_rc};font-size:0.61rem;font-weight:700;'
                     f'letter-spacing:0.07em;padding:0.18rem 0.55rem;border-radius:99px;">'
@@ -1665,7 +1519,7 @@ with tab2:
     popup = f"""
     <div style="font-family:sans-serif;padding:6px;min-width:180px;">
         <b style="font-size:13px;">{location_name}</b><br>
-        <span style="color:{risk_color(probability)};font-weight:700;font-size:15px;">{probability:.1f}% risk</span>
+        <span style="color:{risk_color(probability)};font-weight:700;font-size:15px;">{probability:.1f}/100 model risk index</span>
         <hr style="margin:5px 0;border-color:#e2e8f0;">
         🌧 {wx['precip']:.1f} mm &nbsp; 💧 {wx['humidity']}%<br>
         🌡 {wx['temp']:.1f}°C &nbsp; 🏔 {wx['elevation']:.0f} m
@@ -1674,7 +1528,7 @@ with tab2:
     folium.CircleMarker([wx["lat"],wx["lon"]], radius=10, color="white",
                         fill=True, fill_color=mc, fill_opacity=1, weight=3,
                         popup=folium.Popup(popup, max_width=220),
-                        tooltip=f"{location_name} — {probability:.0f}% risk").add_to(m)
+                        tooltip=f"{location_name} — model risk index {probability:.0f}/100").add_to(m)
 
     m.get_root().html.add_child(folium.Element(f"""
     <div style="position:fixed;bottom:20px;right:20px;z-index:9999;
@@ -2094,58 +1948,8 @@ with tab8:
     else:
         onset_speed = "No forecast signal detected"
 
-    # 3. Evacuation Planner
-    pop_seed = sum(ord(c) for c in location_name)
-    pop = int((pop_seed % 15) + 3) * 1000
-    if "kedarnath" in location_name.lower():
-        pop = 12000
-    elif "haridwar" in location_name.lower():
-        pop = 22000
-    elif "dehradun" in location_name.lower():
-        pop = 35000
-    elif "rishikesh" in location_name.lower():
-        pop = 18000
-    elif "haldwani" in location_name.lower():
-        pop = 30000
-    elif "kullu" in location_name.lower():
-        pop = 8000
-    elif "delhi" in location_name.lower():
-        pop = 80000
-
-    # Resolve location-specific evacuation data
-    evac_data = get_evac_data(location_name)
-    evac_routes     = evac_data["routes"]
-    evac_assembly   = evac_data["assembly"]
-    evac_blocked    = evac_data["blocked"]
-
-    open_routes    = [r for r in evac_routes if r["status"] != "BLOCKED"]
-    blocked_routes = [r for r in evac_routes if r["status"] == "BLOCKED"]
-
-    if prob_val > 85: urgency = "CRITICAL_EVAC"
-    elif prob_val > 65: urgency = "HIGH_ALERT"
-    elif prob_val > 40: urgency = "WATCH_ACTIVE"
-    else: urgency = "MONITOR_ONLY"
-
-    n_safe    = len(open_routes)
-    n_blocked = len(blocked_routes)
-    routes = f"{n_safe} safe, {n_blocked} blocked"
-
-    # 4. Resource Planner
-    elev_mult = 1.5 if elev > 1500 else 1.0
-    sdrf = max(1, int(prob_val / 20) + 1)
-    ambulances = max(0, int(prob_val / 30))
-    helicopters = max(0, int(prob_val / 40)) if elev > 1500 else 0
-
-    if "Kedarnath" in location_name or "kedarnath" in location_name.lower():
-        sdrf = max(sdrf, 4)
-        ambulances = max(ambulances, 2)
-        helicopters = max(helicopters, 2)
-
-    cost = sdrf * 5.0 + ambulances * 1.5 + helicopters * 15.0
-    if cost == 0: cost = 0.5
-
-    # 5. Communications
-    alert_status = "TRIGGERED" if prob_val >= threshold else "STANDBY"
+    # This prototype does not infer population, route status, evacuation urgency,
+    # resource quantities, or deployable response timelines.
 
     # Render cards and logs if stage >= 0
     if stage >= 0:
@@ -2154,9 +1958,9 @@ with tab8:
         agents_info = [
             ("🛰️ Weather Monitor", "Agent 1"),
             ("🔬 Risk Assessor", "Agent 2"),
-            ("🚨 Evac Planner", "Agent 3"),
-            ("📦 Resource Planner", "Agent 4"),
-            ("📣 Communications", "Agent 5")
+            ("🧭 Preparedness Guide", "Agent 3"),
+            ("📦 Resource Context", "Agent 4"),
+            ("📣 Advisory Draft", "Agent 5")
         ]
         
         for i, (name, label) in enumerate(agents_info):
@@ -2194,7 +1998,7 @@ with tab8:
             <span style="font-size:2.5rem; display:block; margin-bottom:0.5rem;">🤖</span>
             <div style="font-weight:600; font-size:1rem; color:#0f172a; margin-bottom:0.3rem;">AI Agents Ready for Execution</div>
             <div style="font-size:0.85rem; max-width:400px; margin:0 auto;">
-                Click the <strong>🤖 Run AI Agents</strong> button in the sidebar to simulate the sequential multi-agent decision and response planning.
+                Click <strong>🤖 Run AI Agents</strong> to summarize weather signals, display an experimental risk index, and prepare advisory-only text.
             </div>
         </div>
         """, unsafe_allow_html=True)
@@ -2207,47 +2011,41 @@ with tab8:
             st.session_state["agent_logs"].append({
                 "time": log_time,
                 "agent": "Weather Monitor",
-                "action": "Converts raw sensor data into a structured situation report",
-                "result": f"{anomalies_count} anomalies detected | Rain: {lag1:.1f}→{base:.1f}mm | ΔP: {wx.get('pressure_delta', 0):.1f}hPa",
-                "status": "✅"
+                "action": "Summarizes available weather inputs and simple screening indicators",
+                "result": f"{anomalies_count} heuristic indicator(s) flagged | Rain: {lag1:.1f}→{base:.1f} mm",
+                "status": "ℹ️"
             })
         elif stage == 1:
             st.session_state["agent_logs"].append({
                 "time": log_time,
                 "agent": "Risk Assessor",
-                "action": "Physics-based atmospheric analysis (landslide + flash flood risk, onset time, confidence score)",
-                "result": f"Classification: {classification} | Landslide: {landslide_risk} | Flood: {flood_risk} | Onset: {onset_speed}",
-                "status": "✅"
+                "action": "Displays the prototype's uncalibrated risk-score band",
+                "result": f"Model-score band: {classification} | Not a calibrated probability",
+                "status": "ℹ️"
             })
         elif stage == 2:
             st.session_state["agent_logs"].append({
                 "time": log_time,
-                "agent": "Evacuation Planner",
-                "action": "Zone priorities, evacuation routes, assembly points, estimated hours",
-                "result": f"Urgency: {urgency} | Routes: {routes}",
-                "status": "⚠️" if prob_val > 65 else "✅"
+                "agent": "Preparedness Guide",
+                "action": "Provides general preparedness reminders only",
+                "result": "No evacuation decision, route recommendation, or assembly point generated",
+                "status": "ℹ️"
             })
         elif stage == 3:
             st.session_state["agent_logs"].append({
                 "time": log_time,
-                "agent": "Resource Planner",
-                "action": "SDRF teams, ambulances, helicopters, relief camps, deployment timeline, ₹ cost",
-                "result": f"SDRF: {sdrf} teams | Ambulances: {ambulances} | Helicopters: {helicopters} | Cost: ₹{cost:.1f}L",
-                "status": "✅"
+                "agent": "Resource Context",
+                "action": "Identifies information needed for authority-led resource planning",
+                "result": "No staffing, vehicle, shelter, cost, or deployment estimate generated",
+                "status": "ℹ️"
             })
         elif stage == 4:
-            if prob_val < threshold:
-                result_text = "Messages ready. Dispatch manually or raise threshold."
-                status_icon = "ℹ️"
-            else:
-                result_text = "Dispatched to all targets successfully."
-                status_icon = "✅"
             st.session_state["agent_logs"].append({
                 "time": log_time,
-                "agent": "Communications",
-                "action": "SMS (160-char), PA script, radio bulletin, press release, WhatsApp, Twitter/X — all ready to send",
-                "result": result_text,
-                "status": status_icon
+                "agent": "Advisory Draft",
+                "action": "Prepares text for optional manual review and delivery",
+                "result": "Advisory draft ready; no message dispatched automatically",
+                "status": "ℹ️"
             })
         st.session_state["agent_stage"] += 1
         st.rerun()
@@ -2285,7 +2083,7 @@ with tab8:
             <div style="background:#fff; border:1px solid #e2e8f0; border-radius:12px; padding:1.4rem; text-align:center; height:100%; box-shadow:0 4px 6px rgba(0,0,0,0.02); border-top: 4px solid {risk_color(prob_val)};">
                 <div style="font-size:0.7rem; font-weight:700; color:#94a3b8; text-transform:uppercase; letter-spacing:0.1em; margin-bottom:0.8rem;">Classification</div>
                 <div style="font-size:2.4rem; font-weight:800; color:{risk_color(prob_val)}; margin-bottom:0.4rem; line-height:1;">{classification}</div>
-                <div style="font-size:0.75rem; font-weight:600; color:#64748b; margin-top:0.6rem;">Confidence: {conf_label.upper()}</div>
+                <div style="font-size:0.75rem; font-weight:600; color:#64748b; margin-top:0.6rem;">Model agreement: {conf_label.upper()} (heuristic, not calibrated confidence)</div>
             </div>
             """)
         with c_risk2:

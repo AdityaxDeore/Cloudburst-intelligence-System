@@ -19,7 +19,9 @@ The shared mapping is implemented in src/prediction/risk_utils.py:
 
 The implementation uses strict greater-than comparisons. Exactly 40 remains LOW; exactly 65 remains MODERATE; exactly 85 remains HIGH.
 
-These cutoffs are inherited application display thresholds. The repository does not document a validation study, calibration curve, ROC/PR operating-point selection, false-alarm cost analysis, or official disaster-management basis for them. They are not evacuation thresholds and must not be treated as official warning levels.
+**Why these numbers are present:** they are retained solely for backwards-compatible grouping of the dashboard's existing 0–100 display index. They are not event-probability cutoffs, official warning levels, or action/evacuation thresholds. No empirical risk or cost rationale was recorded when they were introduced, so the current project cannot claim they are optimal or validated.
+
+**How a future operating threshold should be selected:** first obtain an untouched, event-matched future-period holdout and calibrate raw model probabilities on separate training/validation data without using the final test period. Then pre-register the acceptable missed-event cost, false-alarm burden, and minimum recall/precision requirements with domain experts and responsible authorities. Select an operating point from the holdout precision–recall curve against those pre-registered criteria, report sensitivity across nearby cutoffs, and keep the final test untouched until the decision is fixed. The present 40/65/85 UI bands should not be promoted to operational thresholds by this prototype.
 
 ## What the historical metric artifacts show — and do not show
 

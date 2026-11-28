@@ -25,7 +25,7 @@ The shared mapping is implemented in src/prediction/risk_utils.py and boundary-t
 | Greater than 65 through 85 inclusive | HIGH |
 | Greater than 85 through 100 | SEVERE |
 
-The boundaries are strict at 40, 65, and 85: exactly 40 is LOW, exactly 65 is MODERATE, and exactly 85 is HIGH. These are inherited user-interface thresholds; they have **not** been selected or justified by a calibration study, cost-sensitive validation, or an official disaster-management standard.
+The boundaries are strict at 40, 65, and 85: exactly 40 is LOW, exactly 65 is MODERATE, and exactly 85 is HIGH. They are retained only to preserve the existing dashboard's display grouping, not because a validation study selected them. They have no operational or official disaster-management basis.
 
 The dashboard currently combines model-derived scores and rule-based heuristics (nominally 60% model output and 40% rule score). A hard-coded score floor is also applied when rainfall exceeds 150 mm and humidity exceeds 90%. Consequently, the final index should not be interpreted as a probability that a cloudburst will occur.
 
@@ -33,7 +33,7 @@ The dashboard currently combines model-derived scores and rule-based heuristics 
 
 The committed metric JSON files are historical experiment outputs, not an independent future-period validation. The training scripts resample positive examples before splitting, generate some weather features synthetically, and use random or coordinate-sorted splits. The simulated-noise metrics include artificial feature perturbations and label flips. These results do not establish real-world precision, recall, warning lead time, or probability calibration.
 
-The raw GPM/CSV training dataset is not included in this repository. The exact date coverage of the local source files therefore cannot be independently established from this checkout. There is currently no verified temporal holdout report and no stored Brier score, log loss, or expected calibration error.
+The raw GPM/CSV training dataset is not included in this repository. The exact date coverage of the local source files therefore cannot be independently established from this checkout. There is currently no verified temporal holdout report and no stored Brier score, log loss, or expected calibration error. A future operational cutoff would require an event-matched temporal holdout, calibration assessment, and a pre-registered analysis of false-negative versus false-positive costs; the current display bands are not such a cutoff.
 
 See docs/model-validation.md for limitations. Once an untouched future-period dataset is available, the reproducible evaluator can generate the requested report:
 
