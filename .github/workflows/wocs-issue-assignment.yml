@@ -7,7 +7,7 @@ on:
 permissions:
   issues: write
 
-# Serialize checks and assignments across this repository.
+# Serialize claim attempts so the same issue cannot be claimed concurrently.
 concurrency:
   group: wocs-issue-assignment-${{ github.repository }}
   cancel-in-progress: false
@@ -38,7 +38,6 @@ jobs:
                 body,
               });
 
-            // Read fresh state because the issue event may have waited in the queue.
             const { data: issue } = await github.rest.issues.get({
               owner,
               repo,
@@ -48,7 +47,7 @@ jobs:
             if (command === "/help") {
               await reply(
                 "🤖 **CloudBurst WOCS bot commands**\n\n" +
-                "- /assign — claim an open issue labelled wocs.\n" +
+                "- /assign — claim an open issue labelled wocs (a verifiable repository star is required).\n" +
                 "- /unassign — release an issue assigned to you.\n" +
                 "- /help — show these commands.\n\n" +
                 "Each contributor may hold **one open issue at a time**, and each issue may have **one assignee**. " +
@@ -98,7 +97,43 @@ jobs:
               return;
             }
 
-            // Find any other open issue currently assigned to this contributor.
+            // Require the requesting user's account to appear in this repository's
+            // stargazer listing. GitHub cannot expose stars hidden by profile privacy.
+            let hasStarred = false;
+
+            try {
+              for await (const page of github.paginate.iterator(
+                github.rest.activity.listStargazersForRepo,
+                { owner, repo, per_page: 100 }
+              )) {
+                if (page.data.some((stargazer) => stargazer.login.toLowerCase() === actor.toLowerCase())) {
+                  hasStarred = true;
+                  break;
+                }
+              }
+            } catch (error) {
+              core.error("Unable to verify repository star: " + error.message);
+              await reply(
+                "@" + actor + ", I couldn't verify your repository star with GitHub.\n\n" +
+                "Please make sure your star is publicly visible, then try `/assign` again. " +
+                "If you believe this is a GitHub API or profile-privacy issue, contact the repository maintainer for manual review.\n\n" +
+                "⭐ [Star CloudBurst Intelligence System](https://github.com/Nandaninaulaa/Cloudburst-intelligence-System)"
+              );
+              return;
+            }
+
+            if (!hasStarred) {
+              await reply(
+                "@" + actor + ", a **repository star is required before issue assignment**.\n\n" +
+                "1. [Star CloudBurst Intelligence System](https://github.com/Nandaninaulaa/Cloudburst-intelligence-System).\n" +
+                "2. Make sure the star is publicly visible on your GitHub profile.\n" +
+                "3. Return here and comment `/assign` again.\n\n" +
+                "GitHub may hide stars for private profiles, so the bot can only verify stars visible in the repository's stargazer list."
+              );
+              return;
+            }
+
+            // Check any other open issue assigned to this contributor.
             const assignedIssues = await github.paginate(
               github.rest.issues.listForRepo,
               {
@@ -123,7 +158,6 @@ jobs:
               return;
             }
 
-            // Assign only after every eligibility check passes.
             await github.rest.issues.addAssignees({
               owner,
               repo,
@@ -137,5 +171,5 @@ jobs:
               "Please read the contribution guide and keep your PR focused on this issue. " +
               "When your PR is merged, include the text Closes #" + issue.number +
               " in its description to close the issue and release your slot.\n\n" +
-              "⭐ If you find CloudBurst useful, consider starring the repository. This is optional and does not affect assignment."
+              "⭐ Thanks for starring CloudBurst Intelligence System!"
             );
