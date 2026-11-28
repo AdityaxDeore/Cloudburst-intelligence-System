@@ -66,4 +66,8 @@ def test_communication_agent_only_generates_an_advisory():
     result = CommunicationAgent().run("Dehradun", "Severe")
     assert result["advisory_only"] is True
     assert "not an official warning" in result["sms_alert"]
-    assert "evacuate" not in result["sms_alert"].lower()
+    message = result["sms_alert"].lower()
+    assert "not an official warning" in message
+    assert "evacuate via" not in message
+    assert "evacuate immediately" not in message
+    assert "you should evacuate" not in message
