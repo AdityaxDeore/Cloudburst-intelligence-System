@@ -1,4 +1,3 @@
-
 # Contributing to CloudBurst Intelligence System 🌩️
 
 Thank you for your interest in contributing to CloudBurst!
@@ -13,9 +12,8 @@ Before contributing:
 
 - Read the project README.
 - Explore the existing project structure.
-- Check available GitHub issues.
-- Comment on an issue before starting work.
-- Wait for maintainer approval or assignment.
+- Check the open GitHub issues labelled `wocs`.
+- Read the issue description and acceptance criteria before claiming it.
 
 ## 2. Development Setup
 
@@ -43,7 +41,7 @@ python -m venv .venv
 Windows:
 
 ```bash
-.venv\Scripts\activate
+.venv\\Scripts\\activate
 ```
 
 Linux/macOS:
@@ -71,15 +69,25 @@ Never commit your `.env` file or expose API keys.
 streamlit run src/prediction/app.py
 ```
 
-## 3. Working on an Issue
+## 3. Claiming a WOCS Issue
 
-1. Find an open issue.
-2. Read its problem statement and acceptance criteria.
-3. Comment explaining your proposed approach.
-4. Wait for maintainer approval or assignment.
-5. Work only on the agreed scope.
+The WOCS Issue Assignment Bot manages issue claims:
 
-Avoid working on issues already assigned to someone else.
+1. Choose an open issue labelled `wocs`.
+2. Read its description and acceptance criteria.
+3. Comment with the exact command `/assign`.
+4. The bot assigns the issue if it is unassigned and you do not already have another open issue assigned in this repository.
+5. Each contributor may hold **one open issue at a time**, and each issue may have **one assignee**.
+
+Useful bot commands:
+
+- `/assign` — request an open WOCS issue.
+- `/unassign` — release an issue currently assigned to you.
+- `/help` — display the bot commands.
+
+To request a different issue, first close your completed issue or comment `/unassign` on the issue you are releasing. When submitting a PR, include `Closes #ISSUE_NUMBER` in the description so GitHub closes the issue when the PR is merged.
+
+The bot may remind you to star the repository if you find it useful. Starring is optional and is not required to claim an issue.
 
 ## 4. Branch Naming
 
@@ -128,7 +136,9 @@ Your pull request should include:
 
 Link the issue using:
 
+```text
 Closes #ISSUE_NUMBER
+```
 
 Keep pull requests focused and avoid unrelated changes.
 
