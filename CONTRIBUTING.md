@@ -41,7 +41,7 @@ python -m venv .venv
 Windows:
 
 ```bash
-.venv\\Scripts\\activate
+.venv\Scripts\activate
 ```
 
 Linux/macOS:
@@ -71,23 +71,33 @@ streamlit run src/prediction/app.py
 
 ## 3. Claiming a WOCS Issue
 
-The WOCS Issue Assignment Bot manages issue claims:
+The WOCS Issue Assignment Bot manages issue claims.
 
-1. Choose an open issue labelled `wocs`.
-2. Read its description and acceptance criteria.
-3. Comment with the exact command `/assign`.
-4. The bot assigns the issue if it is unassigned and you do not already have another open issue assigned in this repository.
-5. Each contributor may hold **one open issue at a time**, and each issue may have **one assignee**.
+### Before requesting an assignment
 
-Useful bot commands:
+1. Star the [CloudBurst Intelligence System repository](https://github.com/Nandaninaulaa/Cloudburst-intelligence-System).
+2. Make sure your star is publicly visible so the bot can verify it.
+3. Choose an open issue labelled `wocs`.
+4. Read its description and acceptance criteria.
+5. Comment with the exact command `/assign`.
 
-- `/assign` — request an open WOCS issue.
+The bot assigns the issue only if:
+
+- Your repository star is visible in GitHub's stargazer listing.
+- The issue is open, labelled `wocs`, and unassigned.
+- You do not already have another open issue assigned in this repository.
+
+Each contributor may hold **one open issue at a time**, and each issue may have **one assignee**.
+
+### Bot commands
+
+- `/assign` — request an eligible open WOCS issue.
 - `/unassign` — release an issue currently assigned to you.
 - `/help` — display the bot commands.
 
 To request a different issue, first close your completed issue or comment `/unassign` on the issue you are releasing. When submitting a PR, include `Closes #ISSUE_NUMBER` in the description so GitHub closes the issue when the PR is merged.
 
-The bot may remind you to star the repository if you find it useful. Starring is optional and is not required to claim an issue.
+**Star visibility note:** GitHub's API may not expose stars hidden by profile privacy settings. The bot can verify only stars returned by the repository's stargazer list. If you have starred the repository but verification fails, contact the maintainer for manual review.
 
 ## 4. Branch Naming
 
