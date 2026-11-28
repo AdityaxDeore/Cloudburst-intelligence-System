@@ -7,7 +7,7 @@ on:
 permissions:
   issues: write
 
-# Serialize assignment requests so checks and assignments do not overlap.
+# Serialize checks and assignments across this repository.
 concurrency:
   group: wocs-issue-assignment-${{ github.repository }}
   cancel-in-progress: false
@@ -27,7 +27,6 @@ jobs:
             const actor = comment.user.login;
             const command = comment.body.trim().toLowerCase();
 
-            // Ignore bot comments and all comments that are not bot commands.
             if (comment.user.type === "Bot") return;
             if (!["/assign", "/unassign", "/help"].includes(command)) return;
 
@@ -39,7 +38,7 @@ jobs:
                 body,
               });
 
-            // Read the latest state; the event payload may be stale in a queued run.
+            // Read fresh state because the issue event may have waited in the queue.
             const { data: issue } = await github.rest.issues.get({
               owner,
               repo,
@@ -64,7 +63,7 @@ jobs:
               );
 
               if (!isAssignee) {
-                await reply(`@\${actor}, you are not assigned to this issue, so there is nothing to release.`);
+                await reply("@" + actor + ", you are not assigned to this issue, so there is nothing to release.");
                 return;
               }
 
@@ -75,13 +74,12 @@ jobs:
                 assignees: [actor],
               });
 
-              await reply(`✅ @\${actor}, you have been unassigned from this issue. You may now request another WOCS issue.`);
+              await reply("✅ @" + actor + ", you have been unassigned from this issue. You may now request another WOCS issue.");
               return;
             }
 
-            // From here on, the command is /assign.
             if (issue.state !== "open") {
-              await reply(`@\${actor}, only open issues can be assigned. This issue is currently closed.`);
+              await reply("@" + actor + ", only open issues can be assigned. This issue is currently closed.");
               return;
             }
 
@@ -90,17 +88,17 @@ jobs:
             );
 
             if (!hasWocsLabel) {
-              await reply(`@\${actor}, the assignment bot only handles issues labelled wocs.`);
+              await reply("@" + actor + ", the assignment bot only handles issues labelled wocs.");
               return;
             }
 
             if ((issue.assignees || []).length > 0) {
-              const owners = issue.assignees.map((assignee) => `@\${assignee.login}`).join(", ");
-              await reply(`@\${actor}, this issue is already assigned to ${owners}. Each issue can have only one assignee.`);
+              const owners = issue.assignees.map((assignee) => "@" + assignee.login).join(", ");
+              await reply("@" + actor + ", this issue is already assigned to " + owners + ". Each issue can have only one assignee.");
               return;
             }
 
-            // Check all currently open issues assigned to this contributor.
+            // Find any other open issue currently assigned to this contributor.
             const assignedIssues = await github.paginate(
               github.rest.issues.listForRepo,
               {
@@ -118,13 +116,14 @@ jobs:
 
             if (activeIssue) {
               await reply(
-                `@\${actor}, you already have an active assignment: [#\${activeIssue.number} \${activeIssue.title}](\${activeIssue.html_url}).\n\n` +
+                "@" + actor + ", you already have an active assignment: [#" +
+                activeIssue.number + " " + activeIssue.title + "](" + activeIssue.html_url + ").\n\n" +
                 "Please finish and close it, or comment /unassign on that issue before claiming another."
               );
               return;
             }
 
-            // Assign only after all checks pass.
+            // Assign only after every eligibility check passes.
             await github.rest.issues.addAssignees({
               owner,
               repo,
@@ -133,8 +132,10 @@ jobs:
             });
 
             await reply(
-              `🎉 @\${actor}, you are now assigned to [#\${issue.number} \${issue.title}](\${issue.html_url})!\n\n` +
+              "🎉 @" + actor + ", you are now assigned to [#" +
+              issue.number + " " + issue.title + "](" + issue.html_url + ")!\n\n" +
               "Please read the contribution guide and keep your PR focused on this issue. " +
-              "When your PR is merged, include the text Closes #ISSUE_NUMBER in its description to close the issue and release your slot.\n\n" +
+              "When your PR is merged, include the text Closes #" + issue.number +
+              " in its description to close the issue and release your slot.\n\n" +
               "⭐ If you find CloudBurst useful, consider starring the repository. This is optional and does not affect assignment."
             );
