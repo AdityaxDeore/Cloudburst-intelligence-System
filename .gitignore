@@ -22,3 +22,6 @@ data/ml_ready.csv
 # Optional
 data/*.csv
 !data/sample.csv
+
+# Runtime state (manual advisory cooldown store)
+data/advisory_cooldown.sqlite3
