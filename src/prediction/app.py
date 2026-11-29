@@ -1,4 +1,11 @@
 from src.prediction.risk_utils import RISK_THRESHOLDS, risk_label
+from src.prediction.advisory_cooldown import (
+    DEFAULT_COOLDOWN_MINUTES,
+    AdvisoryCooldownService,
+    SQLiteCooldownStore,
+    cooldown_message,
+    load_cooldown_minutes,
+)
 import streamlit as st
 import numpy as np
 import pandas as pd
@@ -11,7 +18,7 @@ from folium.plugins import HeatMap, HeatMapWithTime, MarkerCluster
 import time
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
-from datetime import datetime
+from datetime import datetime, timedelta
 from streamlit_folium import st_folium
 import os
 import json
@@ -651,6 +658,85 @@ def send_sms_alert(message, to_number):
         return False, str(e)
 
 # ═══════════════════════════════════════════════════════════
+# MANUAL ADVISORY COOLDOWN
+# Every manual send action goes through one shared service, backed by a
+# SQLite file so the cooldown survives reruns, refreshes and restarts.
+# Nothing here sends automatically; a send always starts with a button click.
+# ═══════════════════════════════════════════════════════════
+ADVISORY_COOLDOWN_DB = os.getenv(
+    "ADVISORY_COOLDOWN_DB",
+    str(BASE_DIR.parent.parent / "data" / "advisory_cooldown.sqlite3"),
+)
+try:
+    ADVISORY_COOLDOWN_MINUTES = load_cooldown_minutes(os.environ)
+    ADVISORY_COOLDOWN_CONFIG_ERROR = None
+except ValueError as e:
+    ADVISORY_COOLDOWN_MINUTES = DEFAULT_COOLDOWN_MINUTES
+    ADVISORY_COOLDOWN_CONFIG_ERROR = f"{e} Using the default of {DEFAULT_COOLDOWN_MINUTES:g} minutes."
+
+
+@st.cache_resource
+def get_advisory_cooldown_service(db_path, minutes):
+    return AdvisoryCooldownService(SQLiteCooldownStore(db_path), timedelta(minutes=minutes))
+
+
+def render_manual_advisory_send(entry_key, button_label, subject, body, location,
+                                severity, email_recipients, sms_to,
+                                use_container_width=False):
+    """Send button shared by the Dashboard and Agent 5 entry points.
+
+    Both entry points use the same cooldown service and the same location and
+    channel keys, so neither can be used to bypass the other's cooldown.
+    """
+    service = get_advisory_cooldown_service(ADVISORY_COOLDOWN_DB, ADVISORY_COOLDOWN_MINUTES)
+    if ADVISORY_COOLDOWN_CONFIG_ERROR:
+        st.warning(ADVISORY_COOLDOWN_CONFIG_ERROR)
+
+    channels = []
+    if email_recipients:
+        channels.append(("email", "Email", lambda: send_alert(subject, body, email_recipients)))
+    if sms_to:
+        channels.append(("sms", "SMS", lambda: send_sms_alert(body, sms_to)))
+
+    # Show the cooldown before the user clicks, and offer a deliberate
+    # override: it needs its own checkbox and is reset after every use.
+    override = False
+    blocked = [(ch, service.check(location, ch, severity)) for ch, _, _ in channels]
+    blocked = [(ch, d) for ch, d in blocked if not d.allowed]
+    nonce_key = f"{entry_key}_override_nonce"
+    nonce = st.session_state.get(nonce_key, 0)
+    if blocked:
+        for ch, decision in blocked:
+            st.info(cooldown_message(ch, decision))
+        override = st.checkbox(
+            "Send anyway",
+            key=f"{entry_key}_override_{nonce}",
+            value=False,
+            help="Tick this only if you deliberately want to resend during the "
+                 "cooldown. It resets after every send.",
+        )
+
+    if not st.button(button_label, key=f"{entry_key}_send",
+                     use_container_width=use_container_width):
+        return
+    if not channels:
+        st.warning("Configure an email recipient or SMS number before sending.")
+        return
+
+    for channel, label, send_fn in channels:
+        outcome = service.send(location, channel, severity, send_fn, override=override)
+        if outcome.suppressed:
+            # The full cooldown reason is already shown above the button.
+            st.warning(f"{label}: not sent, cooldown active.")
+        elif outcome.sent:
+            note = " (cooldown overridden)" if outcome.overridden else ""
+            st.success(f"{label}: {outcome.message}{note}")
+        else:
+            st.error(f"{label}: {outcome.message}")
+    if override:
+        st.session_state[nonce_key] = nonce + 1
+
+# ═══════════════════════════════════════════════════════════
 # SCENARIOS
 # ═══════════════════════════════════════════════════════════
 SCENARIOS = {
@@ -1270,24 +1356,27 @@ with tab1:
         </div>
         """, unsafe_allow_html=True)
     with ce2:
-        if st.button("📧 Send advisory manually"):
-            body = (
-                "MODEL-GENERATED ADVISORY ONLY — NOT AN OFFICIAL WARNING.\n"
-                f"Location: {location_name}\n"
-                f"Model risk index: {probability:.1f}/100\n"
-                f"Rainfall input: {base:.1f} mm\n"
-                f"Time: {now.strftime('%Y-%m-%d %H:%M')}\n\n"
-                "This prototype does not issue warnings or evacuation orders. "
-                "Check current IMD and State/District Disaster Management Authority "
-                "updates and follow competent local officials. Do not use model "
-                "outputs for evacuation or route decisions."
-            )
-            ok, msg = send_alert(f"CloudBurst advisory (not official) — {location_name}", body, recipients)
-            (st.success if ok else st.error)(f"Email: {msg}")
-            
-            if sms_number:
-                ok_sms, msg_sms = send_sms_alert(body, sms_number)
-                (st.success if ok_sms else st.error)(f"SMS: {msg_sms}")
+        dashboard_body = (
+            "MODEL-GENERATED ADVISORY ONLY — NOT AN OFFICIAL WARNING.\n"
+            f"Location: {location_name}\n"
+            f"Model risk index: {probability:.1f}/100\n"
+            f"Rainfall input: {base:.1f} mm\n"
+            f"Time: {now.strftime('%Y-%m-%d %H:%M')}\n\n"
+            "This prototype does not issue warnings or evacuation orders. "
+            "Check current IMD and State/District Disaster Management Authority "
+            "updates and follow competent local officials. Do not use model "
+            "outputs for evacuation or route decisions."
+        )
+        render_manual_advisory_send(
+            entry_key="dashboard_advisory",
+            button_label="📧 Send advisory manually",
+            subject=f"CloudBurst advisory (not official) — {location_name}",
+            body=dashboard_body,
+            location=location_name,
+            severity=risk_label(probability),
+            email_recipients=recipients,
+            sms_to=sms_number,
+        )
 
     if not is_live:
         st.markdown(f"""
@@ -2179,22 +2268,17 @@ with tab8:
         )
         st.code(msg_body, language="text")
 
-        if st.button("Send advisory draft manually", use_container_width=True):
-            sent_any = False
-            if recipients:
-                ok, msg = send_alert(
-                    f"CloudBurst model advisory (not official) — {location_name}",
-                    msg_body,
-                    recipients,
-                )
-                (st.success if ok else st.error)(f"Email: {msg}")
-                sent_any = True
-            if sms_number:
-                ok_sms, msg_sms = send_sms_alert(msg_body, sms_number)
-                (st.success if ok_sms else st.error)(f"SMS: {msg_sms}")
-                sent_any = True
-            if not sent_any:
-                st.warning("Configure an email recipient or SMS number before sending.")
+        render_manual_advisory_send(
+            entry_key="agent5_advisory",
+            button_label="Send advisory draft manually",
+            subject=f"CloudBurst model advisory (not official) — {location_name}",
+            body=msg_body,
+            location=location_name,
+            severity=classification,
+            email_recipients=recipients,
+            sms_to=sms_number,
+            use_container_width=True,
+        )
 
 # FOOTER
 # ═══════════════════════════════════════════════════════════
