@@ -41,11 +41,17 @@ jobs:
               const author = issueFromEvent.user?.login;
               if (!author || issueFromEvent.user?.type === "Bot") return;
 
+              const isRepoOwner = author.toLowerCase() === owner.toLowerCase();
+              const gettingStarted = isRepoOwner
+                ? "As the repository owner, you do not need to star your own repository. Choose an open issue labelled `wocs` and comment `/assign` when you want to take it.\n\n"
+                : "⭐ **Before requesting a WOCS issue:** [Star this repository](https://github.com/Nandaninaulaa/Cloudburst-intelligence-System), then choose an open issue labelled `wocs` and comment `/assign`.\n\n";
+
               await reply(
                 "👋 Hi @" + author + "! Welcome to **CloudBurst Intelligence System**!\n\n" +
-                "Thanks for being interested in contributing. We're happy to have you here! 💙\n\n" +
-                "⭐ **Before requesting a WOCS issue:** [Star this repository](https://github.com/Nandaninaulaa/Cloudburst-intelligence-System), " +
-                "then choose an open issue labelled `wocs` and comment `/assign`.\n\n" +
+                (isRepoOwner
+                  ? "Hey maintainer! Thanks for building and maintaining this project. 💙\n\n"
+                  : "Thanks for being interested in contributing. We're happy to have you here! 💙\n\n") +
+                gettingStarted +
                 "Need help? Comment `/help` to see the bot commands. Happy contributing! 🚀"
               );
               return;
@@ -60,14 +66,21 @@ jobs:
             if (!["/assign", "/unassign", "/help"].includes(command)) return;
 
             if (command === "/help") {
+              const isRepoOwner = actor.toLowerCase() === owner.toLowerCase();
+              const assignHelp = isRepoOwner
+                ? "- `/assign` — claim an open issue labelled `wocs`. As repository owner, you are exempt from the star requirement.\n"
+                : "- `/assign` — claim an open issue labelled `wocs`. First, [star the repository](https://github.com/Nandaninaulaa/Cloudburst-intelligence-System), then comment `/assign` again.\n";
+
               await reply(
-                "👋 Hi @" + actor + "! Welcome to the CloudBurst contributor community! 💙\n\n" +
+                "👋 Hi @" + actor + "! " +
+                (isRepoOwner
+                  ? "Welcome back, repository owner! You can manage and claim WOCS tasks here. 💙\n\n"
+                  : "Welcome to the CloudBurst contributor community! 💙\n\n") +
                 "**Bot commands**\n" +
-                "- `/assign` — request an open issue labelled `wocs`. First, [star the repository](https://github.com/Nandaninaulaa/Cloudburst-intelligence-System).\n" +
+                assignHelp +
                 "- `/unassign` — release an issue assigned to you.\n" +
                 "- `/help` — show these instructions.\n\n" +
-                "Each contributor may hold **one open issue at a time**, and each issue may have **one assignee**. " +
-                "After starring the repo, comment `/assign` again on the issue you want to claim."
+                "Each person may hold **one open issue at a time**, and each issue may have **one assignee**."
               );
               return;
             }
@@ -105,27 +118,31 @@ jobs:
               return;
             }
 
-            // Check the repository star first, so contributors get the one
-            // clear next step before they encounter other assignment checks.
-            let hasStarred = false;
+            // The repository owner is exempt from the star requirement.
+            // All other contributors must star the repository before claiming
+            // an issue. Assignment safeguards still apply to everyone.
+            const isRepoOwner = actor.toLowerCase() === owner.toLowerCase();
+            let hasStarred = isRepoOwner;
 
-            try {
-              for await (const page of github.paginate.iterator(
-                github.rest.activity.listStargazersForRepo,
-                { owner, repo, per_page: 100 }
-              )) {
-                if (page.data.some((stargazer) => stargazer.login.toLowerCase() === actor.toLowerCase())) {
-                  hasStarred = true;
-                  break;
+            if (!isRepoOwner) {
+              try {
+                for await (const page of github.paginate.iterator(
+                  github.rest.activity.listStargazersForRepo,
+                  { owner, repo, per_page: 100 }
+                )) {
+                  if (page.data.some((stargazer) => stargazer.login.toLowerCase() === actor.toLowerCase())) {
+                    hasStarred = true;
+                    break;
+                  }
                 }
+              } catch (error) {
+                core.error("Unable to verify repository star: " + error.message);
+                await reply(
+                  "👋 Hi @" + actor + "! Sorry, I couldn't verify your repository star just now.\n\n" +
+                  "Please try commenting `/assign` again in a little while. If it keeps happening, let a maintainer know and we'll help. 💙"
+                );
+                return;
               }
-            } catch (error) {
-              core.error("Unable to verify repository star: " + error.message);
-              await reply(
-                "👋 Hi @" + actor + "! Sorry, I couldn't verify your repository star just now.\n\n" +
-                "Please try commenting `/assign` again in a little while. If it keeps happening, let a maintainer know and we'll help. 💙"
-              );
-              return;
             }
 
             if (!hasStarred) {
@@ -205,11 +222,14 @@ jobs:
             });
 
             await reply(
-              "🎉 Welcome aboard, @" + actor + "! You're now assigned to [#" +
+              "🎉 " + (isRepoOwner ? "Owner assignment confirmed, @" : "Welcome aboard, @") +
+              actor + "! You're now assigned to [#" +
               issue.number + " " + issue.title + "](" + issue.html_url + ")!\n\n" +
-              "We're glad to have you contributing to CloudBurst. 💙\n\n" +
+              (isRepoOwner
+                ? "You're using the owner path, so no repository star is needed. 💙\n\n"
+                : "We're glad to have you contributing to CloudBurst. Thanks for starring the repository! 💙\n\n") +
               "Please read the contribution guide and keep your PR focused on this issue. " +
               "When your PR is merged, include `Closes #" + issue.number +
               "` in its description to close the issue and release your slot.\n\n" +
-              "⭐ Thanks for starring the repository. Happy coding! 🚀"
+              "Happy coding! 🚀"
             );
