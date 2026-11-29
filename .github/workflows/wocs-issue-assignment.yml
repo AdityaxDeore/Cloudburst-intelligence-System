@@ -1,6 +1,8 @@
 name: WOCS Issue Assignment Bot
 
 on:
+  issues:
+    types: [opened]
   issue_comment:
     types: [created]
 
@@ -17,18 +19,13 @@ jobs:
     if: ${{ github.event.issue.pull_request == null }}
     runs-on: ubuntu-latest
     steps:
-      - name: Process assignment command
+      - name: Welcome contributors and process assignment commands
         uses: actions/github-script@v9
         with:
           script: |
             const { owner, repo } = context.repo;
             const issueNumber = context.issue.number;
-            const comment = context.payload.comment;
-            const actor = comment.user.login;
-            const command = comment.body.trim().toLowerCase();
-
-            if (comment.user.type === "Bot") return;
-            if (!["/assign", "/unassign", "/help"].includes(command)) return;
+            const issueFromEvent = context.payload.issue;
 
             const reply = (body) =>
               github.rest.issues.createComment({
@@ -38,31 +35,59 @@ jobs:
                 body,
               });
 
-            const { data: issue } = await github.rest.issues.get({
-              owner,
-              repo,
-              issue_number: issueNumber,
-            });
+            // Welcome each person who opens an issue. Keep the instructions
+            // visible so new contributors know how to claim WOCS work.
+            if (context.eventName === "issues") {
+              const author = issueFromEvent.user?.login;
+              if (!author || issueFromEvent.user?.type === "Bot") return;
+
+              await reply(
+                "👋 Hi @" + author + "! Welcome to **CloudBurst Intelligence System**!\n\n" +
+                "Thanks for being interested in contributing. We're happy to have you here! 💙\n\n" +
+                "⭐ **Before requesting a WOCS issue:** [Star this repository](https://github.com/Nandaninaulaa/Cloudburst-intelligence-System), " +
+                "then choose an open issue labelled `wocs` and comment `/assign`.\n\n" +
+                "Need help? Comment `/help` to see the bot commands. Happy contributing! 🚀"
+              );
+              return;
+            }
+
+            const comment = context.payload.comment;
+            if (!comment || comment.user.type === "Bot") return;
+
+            const actor = comment.user.login;
+            const command = comment.body.trim().toLowerCase();
+
+            if (!["/assign", "/unassign", "/help"].includes(command)) return;
 
             if (command === "/help") {
               await reply(
-                "🤖 **CloudBurst WOCS bot commands**\n\n" +
-                "- /assign — claim an open issue labelled wocs (a verifiable repository star is required).\n" +
-                "- /unassign — release an issue assigned to you.\n" +
-                "- /help — show these commands.\n\n" +
+                "👋 Hi @" + actor + "! Welcome to the CloudBurst contributor community! 💙\n\n" +
+                "**Bot commands**\n" +
+                "- `/assign` — request an open issue labelled `wocs`. First, [star the repository](https://github.com/Nandaninaulaa/Cloudburst-intelligence-System).\n" +
+                "- `/unassign` — release an issue assigned to you.\n" +
+                "- `/help` — show these instructions.\n\n" +
                 "Each contributor may hold **one open issue at a time**, and each issue may have **one assignee**. " +
-                "Closing your issue releases your active slot."
+                "After starring the repo, comment `/assign` again on the issue you want to claim."
               );
               return;
             }
 
             if (command === "/unassign") {
+              const { data: issue } = await github.rest.issues.get({
+                owner,
+                repo,
+                issue_number: issueNumber,
+              });
+
               const isAssignee = (issue.assignees || []).some(
                 (assignee) => assignee.login.toLowerCase() === actor.toLowerCase()
               );
 
               if (!isAssignee) {
-                await reply("@" + actor + ", you are not assigned to this issue, so there is nothing to release.");
+                await reply(
+                  "👋 Hi @" + actor + "! You're not assigned to this issue, so there's nothing to release. " +
+                  "Have a look at the open `wocs` issues and use `/assign` when you're ready. 😊"
+                );
                 return;
               }
 
@@ -73,32 +98,15 @@ jobs:
                 assignees: [actor],
               });
 
-              await reply("✅ @" + actor + ", you have been unassigned from this issue. You may now request another WOCS issue.");
+              await reply(
+                "✅ Thanks for letting us know, @" + actor + "! You've been unassigned from this issue. " +
+                "You can now request another WOCS issue with `/assign`. 💙"
+              );
               return;
             }
 
-            if (issue.state !== "open") {
-              await reply("@" + actor + ", only open issues can be assigned. This issue is currently closed.");
-              return;
-            }
-
-            const hasWocsLabel = (issue.labels || []).some(
-              (label) => (typeof label === "string" ? label : label.name).toLowerCase() === "wocs"
-            );
-
-            if (!hasWocsLabel) {
-              await reply("@" + actor + ", the assignment bot only handles issues labelled wocs.");
-              return;
-            }
-
-            if ((issue.assignees || []).length > 0) {
-              const owners = issue.assignees.map((assignee) => "@" + assignee.login).join(", ");
-              await reply("@" + actor + ", this issue is already assigned to " + owners + ". Each issue can have only one assignee.");
-              return;
-            }
-
-            // Require the requesting user's account to appear in this repository's
-            // stargazer listing. GitHub cannot expose stars hidden by profile privacy.
+            // Check the repository star first, so contributors get the one
+            // clear next step before they encounter other assignment checks.
             let hasStarred = false;
 
             try {
@@ -114,26 +122,57 @@ jobs:
             } catch (error) {
               core.error("Unable to verify repository star: " + error.message);
               await reply(
-                "@" + actor + ", I couldn't verify your repository star with GitHub.\n\n" +
-                "Please make sure your star is publicly visible, then try `/assign` again. " +
-                "If you believe this is a GitHub API or profile-privacy issue, contact the repository maintainer for manual review.\n\n" +
-                "⭐ [Star CloudBurst Intelligence System](https://github.com/Nandaninaulaa/Cloudburst-intelligence-System)"
+                "👋 Hi @" + actor + "! Sorry, I couldn't verify your repository star just now.\n\n" +
+                "Please try commenting `/assign` again in a little while. If it keeps happening, let a maintainer know and we'll help. 💙"
               );
               return;
             }
 
             if (!hasStarred) {
               await reply(
-                "@" + actor + ", a **repository star is required before issue assignment**.\n\n" +
-                "1. [Star CloudBurst Intelligence System](https://github.com/Nandaninaulaa/Cloudburst-intelligence-System).\n" +
-                "2. Make sure the star is publicly visible on your GitHub profile.\n" +
-                "3. Return here and comment `/assign` again.\n\n" +
-                "GitHub may hide stars for private profiles, so the bot can only verify stars visible in the repository's stargazer list."
+                "👋 Hi @" + actor + "! Thanks for wanting to contribute to CloudBurst! 💙\n\n" +
+                "⭐ **Please star the repository first:** [Star CloudBurst Intelligence System](https://github.com/Nandaninaulaa/Cloudburst-intelligence-System).\n\n" +
+                "Then come back to this issue and comment `/assign` again. That's it — I'll check your star and continue the assignment! 😊"
               );
               return;
             }
 
-            // Check any other open issue assigned to this contributor.
+            const { data: issue } = await github.rest.issues.get({
+              owner,
+              repo,
+              issue_number: issueNumber,
+            });
+
+            if (issue.state !== "open") {
+              await reply(
+                "👋 Hi @" + actor + "! Thanks for your interest. This issue is closed, so it can't be assigned. " +
+                "Please choose an open issue labelled `wocs`. 😊"
+              );
+              return;
+            }
+
+            const hasWocsLabel = (issue.labels || []).some(
+              (label) => (typeof label === "string" ? label : label.name).toLowerCase() === "wocs"
+            );
+
+            if (!hasWocsLabel) {
+              await reply(
+                "👋 Hi @" + actor + "! This bot assigns only issues labelled `wocs`. " +
+                "Please choose a WOCS-labelled issue and comment `/assign` there. 💙"
+              );
+              return;
+            }
+
+            if ((issue.assignees || []).length > 0) {
+              const owners = issue.assignees.map((assignee) => "@" + assignee.login).join(", ");
+              await reply(
+                "👋 Hi @" + actor + "! This issue is already assigned to " + owners + ". " +
+                "Please choose another open `wocs` issue. 😊"
+              );
+              return;
+            }
+
+            // Each contributor may hold only one active open issue.
             const assignedIssues = await github.paginate(
               github.rest.issues.listForRepo,
               {
@@ -151,9 +190,9 @@ jobs:
 
             if (activeIssue) {
               await reply(
-                "@" + actor + ", you already have an active assignment: [#" +
+                "👋 Hi @" + actor + "! You already have an active assignment: [#" +
                 activeIssue.number + " " + activeIssue.title + "](" + activeIssue.html_url + ").\n\n" +
-                "Please finish and close it, or comment /unassign on that issue before claiming another."
+                "Please finish and close it, or comment `/unassign` on that issue before claiming another. Thanks! 💙"
               );
               return;
             }
@@ -166,10 +205,11 @@ jobs:
             });
 
             await reply(
-              "🎉 @" + actor + ", you are now assigned to [#" +
+              "🎉 Welcome aboard, @" + actor + "! You're now assigned to [#" +
               issue.number + " " + issue.title + "](" + issue.html_url + ")!\n\n" +
+              "We're glad to have you contributing to CloudBurst. 💙\n\n" +
               "Please read the contribution guide and keep your PR focused on this issue. " +
-              "When your PR is merged, include the text Closes #" + issue.number +
-              " in its description to close the issue and release your slot.\n\n" +
-              "⭐ Thanks for starring CloudBurst Intelligence System!"
+              "When your PR is merged, include `Closes #" + issue.number +
+              "` in its description to close the issue and release your slot.\n\n" +
+              "⭐ Thanks for starring the repository. Happy coding! 🚀"
             );
