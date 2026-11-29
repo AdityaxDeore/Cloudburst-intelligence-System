@@ -10,6 +10,13 @@ from tensorflow.keras.models import Sequential, Model
 from tensorflow.keras.layers import LSTM, Dense, Dropout, Input, Attention, GlobalAveragePooling1D
 from sklearn.metrics import roc_auc_score, roc_curve
 import os
+import sys
+from pathlib import Path
+
+# Feature definitions live in one place (src/prediction/feature_contract.py).
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from src.prediction.feature_contract import RAINFALL_SEQUENCE_V1  # noqa: E402
+
 
 print("1. Loading Dataset...")
 df = pd.read_csv(r"C:\Users\nanda\Downloads\front end\cloudburst\data\ml_ready_lagged.csv")
@@ -29,7 +36,7 @@ print("Class Distribution:\n", df['label'].value_counts())
 
 print("\n2. Preprocessing Data...")
 # Extract the temporal sequence in chronological order
-sequence_cols = ['rain_lag3', 'rain_lag2', 'rain_lag1', 'precip_hour']
+sequence_cols = list(RAINFALL_SEQUENCE_V1.steps)  # oldest first
 X_temporal = df[sequence_cols].values
 y = df['label'].values
 

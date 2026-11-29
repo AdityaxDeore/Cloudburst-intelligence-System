@@ -93,7 +93,7 @@ Copy .env.example to .env and add only the credentials you intend to use. Never 
 streamlit run src/prediction/app.py
 ~~~
 
-The dashboard expects compatible model artifacts under model/. Some datasets and model artifacts are not reproducible from this repository alone; obtain the exact training/evaluation data and model versions before attempting to reproduce historical scores.
+The dashboard expects compatible model artifacts under model/. The features each model family expects (names, order, units and the LSTM sequence shape) are defined once in `src/prediction/feature_contract.py` and documented in [docs/feature-contract.md](docs/feature-contract.md); artifacts are checked against it when the dashboard loads them. Some datasets and model artifacts are not reproducible from this repository alone; obtain the exact training/evaluation data and model versions before attempting to reproduce historical scores.
 
 ## Tests
 

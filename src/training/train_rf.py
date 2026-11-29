@@ -7,6 +7,13 @@ import joblib
 from xgboost import XGBClassifier
 import json
 import os
+import sys
+from pathlib import Path
+
+# Feature definitions live in one place (src/prediction/feature_contract.py).
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from src.prediction.feature_contract import TABULAR_V1  # noqa: E402
+
 
 df = pd.read_csv(r"C:\Users\nanda\Downloads\front end\cloudburst\data/ml_ready_lagged.csv")
 
@@ -67,10 +74,14 @@ split_idx = int(len(df_sorted) * 0.8)
 train_df = df_sorted.iloc[:split_idx]
 test_df = df_sorted.iloc[split_idx:]
 
-X_train = train_df[['Latitude', 'Longitude', 'precip_hour', 'year', 'month', 'day', 'hour', 'rain_lag1', 'rain_lag2', 'rain_lag3', 'humidity', 'pressure', 'wind', 'temp', 'pressure_delta', 'humidity_delta']]
+# Column names and order come from the shared contract; the dashboard builds
+# its inputs from the same schema.
+FEATURES = TABULAR_V1.names
+
+X_train = train_df[FEATURES]
 y_train = train_df['label']
 
-X_test = test_df[['Latitude', 'Longitude', 'precip_hour', 'year', 'month', 'day', 'hour', 'rain_lag1', 'rain_lag2', 'rain_lag3', 'humidity', 'pressure', 'wind', 'temp', 'pressure_delta', 'humidity_delta']]
+X_test = test_df[FEATURES]
 y_test = test_df['label']
 
 # ---------------------------------------------------------

@@ -1,4 +1,14 @@
 from src.prediction.risk_utils import RISK_THRESHOLDS, risk_label
+from src.prediction.feature_contract import (
+    TABULAR_V1,
+    FeatureContractError,
+    lstm_input,
+    rainfall_sequence,
+    screen_loaded_models,
+    split_rainfall_history,
+    tabular_features,
+    tabular_features_from_weather,
+)
 from src.weather import build_weather_service
 from src.prediction.advisory_cooldown import (
     DEFAULT_COOLDOWN_MINUTES,
@@ -247,6 +257,28 @@ def load_models(cache_buster=3):
 
 rf_model, lstm_model, lstm_scaler, xgb_model, stacking_model = load_models()
 
+# Check every loaded artifact against its feature contract
+# (src/prediction/feature_contract.py). An incompatible optional model is
+# disabled rather than fed misaligned inputs; the Random Forest is required.
+try:
+    _screened = screen_loaded_models(rf_model, xgb_model, stacking_model, lstm_model, lstm_scaler)
+except FeatureContractError as _contract_error:
+    st.error(
+        "The saved Random Forest model does not match the feature contract, so "
+        f"predictions cannot be made. {_contract_error}"
+    )
+    st.stop()
+else:
+    xgb_model = _screened.xgb_model
+    stacking_model = _screened.stacking_model
+    lstm_model = _screened.lstm_model
+    lstm_scaler = _screened.lstm_scaler
+    for _check in _screened.checks:
+        if _check.status != "ok":
+            print(f"[feature contract] {_check.status}: {_check.detail}")
+    for _issue in _screened.issues:
+        st.sidebar.warning(f"Model disabled: {_issue}")
+
 def calculate_confidence(rf_p, xgb_p, stack_p, lstm_p):
     preds = []
     if rf_p is not None: preds.append(rf_p)
@@ -328,14 +360,16 @@ def predict_for_watchlist(name, lat, lon, now_dt):
     base = wx["precip"]
     lag1, lag2, lag3 = 0.0, 0.0, 0.0  # No stored sequence for watchlist locations
 
-    X = pd.DataFrame(
-        [[lat, lon, base, now_dt.year, now_dt.month, now_dt.day, now_dt.hour,
-          lag1, lag2, lag3, wx["humidity"], wx["pressure"], wx["wind"],
-          wx["temp"], wx["pressure_delta"], wx["humidity_delta"]]],
-        columns=['Latitude','Longitude','precip_hour','year','month','day','hour',
-                 'rain_lag1','rain_lag2','rain_lag3','humidity','pressure','wind',
-                 'temp','pressure_delta','humidity_delta']
-    )
+    # Same shared builders as the main prediction (feature_contract.py).
+    try:
+        X = tabular_features_from_weather(
+            wx, now_dt, precip_mm=base, rain_lags_mm=(lag1, lag2, lag3),
+            latitude=lat, longitude=lon,
+        )
+        seq = rainfall_sequence(base, lag1, lag2, lag3)
+    except FeatureContractError as error:
+        st.warning(f"Skipped watchlist location {name}: {error}")
+        return None
 
     rf_p = rf_model.predict_proba(X)[0][1] * 100
 
@@ -345,8 +379,7 @@ def predict_for_watchlist(name, lat, lon, now_dt):
         xgb_p = rf_p
 
     if lstm_model is not None and lstm_scaler is not None:
-        seq = np.array([[lag3, lag2, lag1, base]])
-        seq_s = lstm_scaler.transform(seq).reshape(1, 4, 1)
+        seq_s = lstm_input(lstm_scaler, seq)
         lstm_p = lstm_model.predict(seq_s, verbose=0)[0][0] * 100
     else:
         lstm_p = None
@@ -804,13 +837,16 @@ else:
 # INFERENCE (FIXED)
 # ═══════════════════════════════════════════════════════════
 
-base = history[-1] if len(history)>=1 else 0
-lag1 = history[-2] if len(history)>=2 else 0
-lag2 = history[-3] if len(history)>=3 else 0
-lag3 = history[-4] if len(history)>=4 else 0
+base, lag1, lag2, lag3 = split_rainfall_history(history)
 
-X_rf = pd.DataFrame([[wx["lat"], wx["lon"], base, now.year, now.month, now.day, now.hour, lag1, lag2, lag3, wx["humidity"], wx["pressure"], wx["wind"], wx["temp"], wx["pressure_delta"], wx["humidity_delta"]]],
-               columns=['Latitude', 'Longitude', 'precip_hour', 'year', 'month', 'day', 'hour', 'rain_lag1', 'rain_lag2', 'rain_lag3', 'humidity', 'pressure', 'wind', 'temp', 'pressure_delta', 'humidity_delta'])
+# Model inputs come only from the shared feature-contract builders, which
+# validate names, order, types, units/ranges and missing values.
+try:
+    X_rf = tabular_features_from_weather(wx, now, precip_mm=base, rain_lags_mm=(lag1, lag2, lag3))
+    rain_seq = rainfall_sequence(base, lag1, lag2, lag3)
+except FeatureContractError as _input_error:
+    st.error(f"Weather inputs for {location_name} are outside the model's feature contract: {_input_error}")
+    st.stop()
 
 # -------------------------------
 # ML Prediction (Ensemble Engine)
@@ -825,9 +861,7 @@ else:
 
 if lstm_model is not None and lstm_scaler is not None:
     # Prepare data for LSTM: shape (1, 4, 1) in temporal order
-    lstm_inputs = np.array([[lag3, lag2, lag1, base]])
-    lstm_scaled = lstm_scaler.transform(lstm_inputs)
-    lstm_3d = lstm_scaled.reshape(1, 4, 1)
+    lstm_3d = lstm_input(lstm_scaler, rain_seq)
     lstm_raw_prob = lstm_model.predict(lstm_3d, verbose=0)[0][0] * 100
 
 if stacking_model is not None:
@@ -874,13 +908,23 @@ if is_live and forecast and stacking_model is not None:
     for i, f_hr in enumerate(forecast[:12]):
         f_precip = f_hr.get("precip", 0)
         f_humid = f_hr.get("humidity", wx["humidity"])
-        future_X = pd.DataFrame([[wx["lat"], wx["lon"], f_precip, now.year, now.month, now.day, now.hour+i+1, base, lag1, lag2, f_humid, wx["pressure"]-2, wx["wind"], wx["temp"], -2.0, 5.0]],
-               columns=['Latitude', 'Longitude', 'precip_hour', 'year', 'month', 'day', 'hour', 'rain_lag1', 'rain_lag2', 'rain_lag3', 'humidity', 'pressure', 'wind', 'temp', 'pressure_delta', 'humidity_delta'])
-        
+        # The forecast hour's date parts come from a real timestamp, so the
+        # hour stays in 0-23 (previously now.hour+i+1 could reach 34).
+        f_when = now + timedelta(hours=i + 1)
+        try:
+            future_X = tabular_features(
+                latitude=wx["lat"], longitude=wx["lon"], precip_mm=f_precip, when=f_when,
+                rain_lags_mm=(base, lag1, lag2), humidity_pct=f_humid,
+                pressure_hpa=wx["pressure"] - 2, wind_ms=wx["wind"], temp_c=wx["temp"],
+                pressure_delta_hpa=-2.0, humidity_delta_pct=5.0,
+            )
+            f_seq = rainfall_sequence(f_precip, base, lag1, lag2)
+        except FeatureContractError as _forecast_error:
+            print(f"[feature contract] lead-time scan stopped at forecast hour {i + 1}: {_forecast_error}")
+            break
+
         if lstm_model is not None and lstm_scaler is not None:
-            f_lstm_inputs = np.array([[lag2, lag1, base, f_precip]])
-            f_lstm_scaled = lstm_scaler.transform(f_lstm_inputs)
-            f_lstm_3d = f_lstm_scaled.reshape(1, 4, 1)
+            f_lstm_3d = lstm_input(lstm_scaler, f_seq)
             f_lstm_prob = lstm_model.predict(f_lstm_3d, verbose=0)[0][0]
         else:
             f_lstm_prob = rf_model.predict_proba(future_X)[0][1]
@@ -1549,8 +1593,10 @@ with tab3:
 # TAB 4 — FEATURE IMPORTANCE
 # ══════════════════════════════════════════════════════
 with tab4:
-    FEATURE_NAMES_RF = ['Latitude', 'Longitude', 'Precip (1hr)', 'Year', 'Month', 'Day', 'Hour', 'Lag 1hr', 'Lag 2hr', 'Lag 3hr', 'Humidity', 'Pressure', 'Wind', 'Temp', 'Pressure Drop', 'Humidity Spike']
-    fvals = [wx["lat"], wx["lon"], base, now.year, now.month, now.day, now.hour, lag1, lag2, lag3, wx["humidity"], wx["pressure"], wx["wind"], wx["temp"], wx["pressure_delta"], wx["humidity_delta"]]
+    # Display names and values follow the contract order, which the loaded
+    # Random Forest was checked against, so they line up with its importances.
+    FEATURE_NAMES_RF = TABULAR_V1.labels
+    fvals = X_rf.iloc[0].tolist()
     
     try: 
         importances = rf_model.feature_importances_
