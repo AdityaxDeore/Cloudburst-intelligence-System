@@ -3,6 +3,13 @@ from sklearn.model_selection import train_test_split
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import accuracy_score, classification_report
 import joblib
+import sys
+from pathlib import Path
+
+# Feature definitions live in one place (src/prediction/feature_contract.py).
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from src.prediction.feature_contract import BASIC_V1  # noqa: E402
+
 
 # ========================
 # STEP 1: LOAD DATA
@@ -31,7 +38,7 @@ print(df_balanced['label'].value_counts())
 # ========================
 # STEP 3: SELECT FEATURES & LABEL
 # ========================
-X = df_balanced[['Latitude', 'Longitude', 'precip_hour', 'year', 'month', 'day', 'hour']]
+X = df_balanced[BASIC_V1.names]
 y = df_balanced['label']
 
 # ========================
