@@ -378,6 +378,7 @@ def test_send_sms_alert_failure():
         result = app.send_sms_alert("Flood warning", "+8801000000000")
     assert result == (False, "bad credentials")
 
+
     
 # ── Persistent prediction database (issue #2) ─────────────────────────
 
@@ -534,3 +535,75 @@ def test_app_import_uses_dotenv_db_path(monkeypatch, tmp_path):
             importlib.reload(app)
         except _StopApp:
             pass
+
+
+def test_send_alert_trims_valid_recipients_before_smtp():
+    server = MagicMock()
+    with patch.object(app, "SENDER_EMAIL", "alerts@example.com"):
+        with patch.object(app, "SENDER_PASS", "secret"):
+            with patch.object(app.smtplib, "SMTP", return_value=server) as smtp:
+                result = app.send_alert("Advisory", "Body", ["  a@example.com  "])
+    assert result == (True, "Sent to 1 recipient(s)")
+    smtp.assert_called_once_with("smtp.gmail.com", 587)
+    sent_msg = server.send_message.call_args.args[0]
+    assert sent_msg["To"] == "a@example.com"
+
+
+def test_send_alert_rejects_invalid_or_whitespace_without_calling_smtp():
+    for bad_recipients in [["   "], ["bad-email"], ["ok@example.com", "bad-email"], ["a@b\r\nBcc:c@d.com"]]:
+        with patch.object(app.smtplib, "SMTP") as smtp:
+            ok, message = app.send_alert("Advisory", "Body", bad_recipients)
+        assert ok is False
+        assert message
+        smtp.assert_not_called()
+
+
+def test_send_sms_alert_trims_valid_international_number():
+    client = MagicMock()
+    with patch.object(app, "TWILIO_SID", "sid123"):
+        with patch.object(app, "TWILIO_AUTH", "auth123"):
+            with patch.object(app, "TWILIO_PHONE", "+10000000000"):
+                with patch.object(app, "Client", return_value=client) as client_class:
+                    result = app.send_sms_alert("Flood warning", "  +919876543210  ")
+    assert result == (True, "SMS Sent")
+    client_class.assert_called_once_with("sid123", "auth123")
+    client.messages.create.assert_called_once_with(
+        body="Flood warning", from_="+10000000000", to="+919876543210"
+    )
+
+
+def test_send_sms_alert_rejects_empty_and_malformed_without_calling_twilio():
+    for bad_number in [None, "", "   ", "9876543210", "+0123456789", "+123", "+1 415 555 2671"]:
+        with patch.object(app, "Client") as client_class:
+            ok, message = app.send_sms_alert("Flood warning", bad_number)
+        assert ok is False
+        assert message
+        client_class.assert_not_called()
+
+
+def test_render_manual_advisory_send_blocks_invalid_recipients_with_field_errors():
+    from src.prediction.advisory_cooldown import AdvisoryCooldownService, InMemoryCooldownStore
+    from datetime import timedelta
+
+    service = AdvisoryCooldownService(InMemoryCooldownStore(), timedelta(minutes=30))
+    errors = []
+    with patch.object(app, "get_advisory_cooldown_service", return_value=service):
+        with patch.object(app.st, "button", return_value=True):
+            with patch.object(app.st, "error", side_effect=errors.append):
+                with patch.object(app.smtplib, "SMTP") as smtp:
+                    with patch.object(app, "Client") as client_class:
+                        app.render_manual_advisory_send(
+                            entry_key="test_invalid",
+                            button_label="Send",
+                            subject="Subj",
+                            body="Body",
+                            location="Dehradun",
+                            severity="HIGH",
+                            email_recipients=["invalid-email"],
+                            sms_to="9876543210",
+                        )
+    smtp.assert_not_called()
+    client_class.assert_not_called()
+    assert len(errors) == 2
+    assert errors[0].startswith("Email:")
+    assert errors[1].startswith("SMS:")

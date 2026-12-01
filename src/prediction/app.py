@@ -17,6 +17,14 @@ from src.prediction.advisory_cooldown import (
     cooldown_message,
     load_cooldown_minutes,
 )
+from src.prediction.recipient_validation import (
+    E164_EXAMPLE,
+    EMAIL_EXAMPLE,
+    parse_email_lines,
+    parse_optional_phone,
+    validate_email_recipients,
+    validate_phone_number,
+)
 import streamlit as st
 import numpy as np
 import pandas as pd
@@ -485,17 +493,19 @@ def predict_for_watchlist(name, lat, lon, now_dt):
     }
 
 def send_alert(subject, body, recipients):
-    if not recipients:
-        return False, "Add at least one email recipient before sending an advisory."
+    try:
+        valid_recipients = validate_email_recipients(recipients)
+    except ValueError as exc:
+        return False, str(exc)
     try:
         srv = smtplib.SMTP("smtp.gmail.com", 587)
         srv.starttls(); srv.login(SENDER_EMAIL, SENDER_PASS)
-        for to in recipients:
+        for to in valid_recipients:
             msg = MIMEMultipart()
             msg["Subject"] = subject; msg["From"] = SENDER_EMAIL; msg["To"] = to
             msg.attach(MIMEText(body, "plain")); srv.send_message(msg)
         srv.quit()
-        return True, f"Sent to {len(recipients)} recipient(s)"
+        return True, f"Sent to {len(valid_recipients)} recipient(s)"
     except Exception as e: return False, str(e)
 
 from twilio.rest import Client
@@ -508,12 +518,16 @@ TWILIO_PHONE = os.getenv("TWILIO_PHONE")
 
 def send_sms_alert(message, to_number):
     try:
+        normalized_number = validate_phone_number(to_number)
+    except ValueError as exc:
+        return False, str(exc)
+    try:
         client = Client(TWILIO_SID, TWILIO_AUTH)
         
         msg = client.messages.create(
             body=message,
             from_=TWILIO_PHONE,
-            to=to_number
+            to=normalized_number
         )
         
         return True, "SMS Sent"
@@ -556,10 +570,21 @@ def render_manual_advisory_send(entry_key, button_label, subject, body, location
         st.warning(ADVISORY_COOLDOWN_CONFIG_ERROR)
 
     channels = []
+    validation_errors = []
     if email_recipients:
-        channels.append(("email", "Email", lambda: send_alert(subject, body, email_recipients)))
+        try:
+            validated_emails = validate_email_recipients(email_recipients)
+        except ValueError as exc:
+            validation_errors.append(("Email", str(exc)))
+        else:
+            channels.append(("email", "Email", lambda: send_alert(subject, body, validated_emails)))
     if sms_to:
-        channels.append(("sms", "SMS", lambda: send_sms_alert(body, sms_to)))
+        try:
+            validated_sms = validate_phone_number(sms_to)
+        except ValueError as exc:
+            validation_errors.append(("SMS", str(exc)))
+        else:
+            channels.append(("sms", "SMS", lambda: send_sms_alert(body, validated_sms)))
 
     # Show the cooldown before the user clicks, and offer a deliberate
     # override: it needs its own checkbox and is reset after every use.
@@ -582,9 +607,12 @@ def render_manual_advisory_send(entry_key, button_label, subject, body, location
     if not st.button(button_label, key=f"{entry_key}_send",
                      use_container_width=use_container_width):
         return
-    if not channels:
+    if not channels and not validation_errors:
         st.warning("Configure an email recipient or SMS number before sending.")
         return
+
+    for label, err_message in validation_errors:
+        st.error(f"{label}: {err_message}")
 
     for channel, label, send_fn in channels:
         outcome = service.send(location, channel, severity, send_fn, override=override)
@@ -690,13 +718,29 @@ with st.sidebar:
         city = ""; auto_refresh = False
 
     slabel("Optional advisory email recipients")
-    emails_raw = st.text_area("Emails Input", "",
-                              label_visibility="collapsed", height=72)
+    emails_raw = st.text_area(
+        "Emails Input",
+        "",
+        placeholder=f"One address per line, e.g. {EMAIL_EXAMPLE}",
+        label_visibility="collapsed",
+        height=72,
+    )
+    valid_recipients, email_input_errors = parse_email_lines(emails_raw)
     recipients = [e.strip() for e in emails_raw.splitlines() if e.strip()]
+    if email_input_errors:
+        st.error("Email recipients: " + " ".join(email_input_errors))
 
     slabel("Optional advisory SMS recipient")
-    sms_raw = st.text_input("SMS Input", "", label_visibility="collapsed")
-    sms_number = sms_raw.strip() if sms_raw else None
+    sms_raw = st.text_input(
+        "SMS Input",
+        "",
+        placeholder=f"International E.164, e.g. {E164_EXAMPLE}",
+        label_visibility="collapsed",
+    )
+    _normalized_sms, sms_input_error = parse_optional_phone(sms_raw)
+    sms_number = sms_raw.strip() if sms_raw and sms_raw.strip() else None
+    if sms_input_error:
+        st.error(f"SMS recipient: {sms_input_error}")
 
     st.caption("Model-score thresholds never dispatch notifications automatically.")
 
@@ -1248,7 +1292,7 @@ with tab1:
         st.markdown(f"""
         <div style="font-size:0.8rem;color:#64748b;padding-top:0.5rem;">
             📧 Manual advisory delivery &nbsp;·&nbsp;
-            Recipients: <b style="color:#0f172a;">{len(recipients)}</b> &nbsp;·&nbsp;
+            Recipients: <b style="color:#0f172a;">{len(valid_recipients)}</b> &nbsp;·&nbsp;
             Current model index: <b style="color:{risk_color(probability)};">{probability:.1f}/100</b>
             &nbsp;·&nbsp; model score only; manual advisory sending is separate
         </div>
