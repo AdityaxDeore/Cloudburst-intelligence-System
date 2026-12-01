@@ -21,7 +21,7 @@ MAX_DOMAIN_LABEL_LENGTH = 63
 
 _EMAIL_LOCAL_RE = re.compile(r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+$")
 _DOMAIN_LABEL_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$")
-_E164_PHONE_RE = re.compile(r"^\+[1-9]\d{6,14}$")
+_E164_PHONE_RE = re.compile(r"^\+[1-9][0-9]{6,14}$")
 
 E164_EXAMPLE = "+14155552671"
 EMAIL_EXAMPLE = "name@example.com"

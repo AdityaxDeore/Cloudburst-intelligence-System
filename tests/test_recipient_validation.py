@@ -123,11 +123,32 @@ def test_validate_phone_number_accepts_international_e164_numbers(raw, expected)
         "+1415abc2671",
         "+",
         "+1415\r\n5552671",
+        "+९१९८७६५४३२१०",
+        "+٩١٩٨٧٦५٤٣٢١٠",
+        "+9198765४३२१०",
+        "+1415٥٥٥2671",
     ],
 )
 def test_validate_phone_number_rejects_invalid_and_never_rewrites(bad_phone):
     with pytest.raises(ValueError):
         validate_phone_number(bad_phone)
+
+
+@pytest.mark.parametrize(
+    "unicode_phone",
+    [
+        "+९१९८७६५४३२१०",
+        "+٩١٩٨٧٦५٤٣٢١٠",
+        "+9198765४३२१०",
+        "+1415٥٥٥2671",
+    ],
+)
+def test_validate_phone_number_rejects_non_ascii_and_mixed_numerals(unicode_phone):
+    with pytest.raises(ValueError, match="international E.164"):
+        validate_phone_number(unicode_phone)
+    number, err = parse_optional_phone(unicode_phone)
+    assert number is None
+    assert err is not None
 
 
 def test_validate_phone_error_does_not_leak_raw_number():
