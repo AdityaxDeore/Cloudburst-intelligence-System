@@ -48,6 +48,12 @@ except ModuleNotFoundError:
         add_watchlist_location, remove_watchlist_location, get_watchlist,
     )
 
+# Load environment variables from .env FIRST: init_db() below resolves
+# PREDICTION_DB_PATH from the environment, so a path configured in .env
+# must already be loaded, or startup creates the default database while
+# later operations use the .env path.
+load_dotenv()
+
 # Persistence is degraded, never fatal: if the database cannot be opened the
 # dashboard stays live (it is an early-warning tool) and every history /
 # watchlist surface reports itself unavailable instead of showing
@@ -76,9 +82,6 @@ def _log_prediction_once(location, rainfall, risk, status):
     save_prediction(location, rainfall, risk, status)
     st.session_state["_last_saved_prediction"] = key
     return True
-
-# Load environment variables from .env file
-load_dotenv()
 
 # Define base directory for robust pathing
 BASE_DIR = Path(__file__).resolve().parent

@@ -475,3 +475,62 @@ def test_app_import_reports_database_init_failure():
             pass
     assert app.DB_INIT_ERROR is None
     assert app.DB_AVAILABLE is True
+
+
+def test_app_import_uses_dotenv_db_path(monkeypatch, tmp_path):
+    """PREDICTION_DB_PATH from .env is the database opened at startup.
+
+    Regression test: app.py used to call init_db() before load_dotenv(), so
+    a path configured in .env was ignored at startup — the default database
+    was created instead, while later operations used the .env path.
+    """
+    import importlib
+    from pathlib import Path
+
+    dotenv_path = tmp_path / "from-dotenv.sqlite3"
+    # load_dotenv() with no argument searches upward from the calling file
+    # (app.py), not from the working directory, so the .env belongs at the
+    # repository root — exactly where a user keeps it. It is removed again
+    # in the finally block below.
+    repo_root = Path(app.__file__).resolve().parent.parent.parent
+    env_file = repo_root / ".env"
+    assert not env_file.exists(), "a repo-root .env already exists; refusing to overwrite it"
+    env_file.write_text(f"PREDICTION_DB_PATH={dotenv_path}\n")
+    default_db = _database.DEFAULT_DB_PATH
+    default_existed = default_db.exists()
+    default_mtime = default_db.stat().st_mtime_ns if default_existed else None
+
+    # The real python-dotenv loader, not the module-level no-op stub: the
+    # point of this test is that app.py loads .env before init_db().
+    stub_dotenv = sys.modules["dotenv"]
+    monkeypatch.delitem(sys.modules, "dotenv")
+    import dotenv  # noqa: F401  (real loader from site-packages)
+
+    monkeypatch.delenv("PREDICTION_DB_PATH", raising=False)
+    try:
+        try:
+            importlib.reload(app)
+        except _StopApp:
+            pass
+        assert app.DB_INIT_ERROR is None
+        assert app.DB_AVAILABLE is True
+        assert dotenv_path.exists()
+        assert _database._resolve_db_path() == dotenv_path
+        # A write through the imported app lands in the .env database.
+        app.save_prediction("Dehradun", "12.3 mm", "risk index 87.1/100", "HIGH")
+        rows = _database.get_recent_logs(db_path=dotenv_path)
+        assert len(rows) == 1 and rows[0]["location"] == "Dehradun"
+        # The default database was not created or touched by this import.
+        assert default_db.exists() is default_existed
+        if default_existed:
+            assert default_db.stat().st_mtime_ns == default_mtime
+    finally:
+        env_file.unlink(missing_ok=True)
+        sys.modules["dotenv"] = stub_dotenv
+        # Restore the module-level scratch database before re-importing, so
+        # the reload below cannot create the default database.
+        os.environ["PREDICTION_DB_PATH"] = _APP_TEST_DB_PATH
+        try:
+            importlib.reload(app)
+        except _StopApp:
+            pass

@@ -217,6 +217,35 @@ def test_helpers_work_without_init_db_called_first(db_path):
 # ── error handling ──────────────────────────────────────────────────────
 
 
+def test_connect_closes_connection_when_setup_fails(monkeypatch, db_path):
+    """A failure inside connection setup must not leak the opened connection.
+
+    Regression test: _connect() opened the connection and then ran PRAGMA
+    statements and _ensure_schema() with no cleanup, so a failure there left
+    the connection open (file handle + WAL lock held).
+    """
+    opened = []
+    real_connect = sqlite3.connect
+
+    def _recording_connect(*args, **kwargs):
+        conn = real_connect(*args, **kwargs)
+        opened.append(conn)
+        return conn
+
+    monkeypatch.setattr(sqlite3, "connect", _recording_connect)
+    monkeypatch.setattr(
+        database,
+        "_ensure_schema",
+        lambda conn: (_ for _ in ()).throw(RuntimeError("simulated schema failure")),
+    )
+    with pytest.raises(RuntimeError, match="simulated schema failure"):
+        database._connect(db_path)
+    assert len(opened) == 1
+    # A closed connection refuses further work.
+    with pytest.raises(sqlite3.ProgrammingError):
+        opened[0].execute("SELECT 1")
+
+
 def test_all_helpers_propagate_on_broken_db(tmp_path):
     broken = tmp_path / "not-a-file"
     broken.mkdir()  # a directory where the database file should be
