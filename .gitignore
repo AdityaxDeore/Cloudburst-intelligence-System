@@ -25,3 +25,10 @@ data/*.csv
 
 # Runtime state (manual advisory cooldown store)
 data/advisory_cooldown.sqlite3
+
+# Runtime state (prediction history + watchlist store)
+data/*.db
+data/*.sqlite
+data/*.sqlite3
+data/*.sqlite3-wal
+data/*.sqlite3-shm

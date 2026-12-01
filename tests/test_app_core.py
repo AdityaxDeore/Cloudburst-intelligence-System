@@ -1,4 +1,6 @@
+import os
 import sys
+import tempfile
 import types
 from unittest.mock import MagicMock, patch
 
@@ -172,6 +174,14 @@ sys.modules["twilio.rest"] = twilio_rest
 joblib_load_patcher = patch("joblib.load", MagicMock())
 joblib_load_patcher.start()
 
+# Point the dashboard's database at a scratch directory BEFORE app.py is
+# imported: importing the app runs the real init_db(), and without this the
+# test suite would create data/prediction_history.sqlite3 in the repo.
+_APP_TEST_DB_DIR = tempfile.mkdtemp(prefix="cloudburst-app-test-db-")
+_APP_TEST_DB_PATH = os.path.join(_APP_TEST_DB_DIR, "prediction_history.sqlite3")
+_PREVIOUS_PREDICTION_DB_PATH = os.environ.get("PREDICTION_DB_PATH")
+os.environ["PREDICTION_DB_PATH"] = _APP_TEST_DB_PATH
+
 import importlib.util
 
 _spec = importlib.util.find_spec("src.prediction.app")
@@ -187,6 +197,10 @@ def teardown_module(module):
     """Undo the module-level patches so they do not leak into other test files."""
     requests_get_patcher.stop()
     joblib_load_patcher.stop()
+    if _PREVIOUS_PREDICTION_DB_PATH is None:
+        os.environ.pop("PREDICTION_DB_PATH", None)
+    else:
+        os.environ["PREDICTION_DB_PATH"] = _PREVIOUS_PREDICTION_DB_PATH
 
 
 def test_calculate_confidence_full_agreement():
@@ -365,3 +379,99 @@ def test_send_sms_alert_failure():
     assert result == (False, "bad credentials")
 
     
+# ── Persistent prediction database (issue #2) ─────────────────────────
+
+from src.prediction import database as _database
+
+
+def test_app_import_uses_tmp_database():
+    # Importing app.py runs the real init_db(); it must land in the scratch
+    # directory, never in data/ under the repo.
+    assert app.DB_INIT_ERROR is None
+    assert app.DB_AVAILABLE is True
+    assert os.path.exists(_APP_TEST_DB_PATH)
+    assert not os.path.exists(
+        os.path.join(os.path.dirname(__file__), "..", "data", "prediction_history.sqlite3")
+    )
+
+
+def test_app_uses_real_database_functions_not_noop_fallbacks():
+    for name in (
+        "init_db",
+        "save_prediction",
+        "get_recent_logs",
+        "clear_logs",
+        "add_watchlist_location",
+        "remove_watchlist_location",
+        "get_watchlist",
+    ):
+        assert getattr(app, name).__module__ == "src.prediction.database"
+
+
+def test_log_prediction_once_saves_once_per_session():
+    app._log_prediction_once("Dehradun", "12.3 mm", "risk index 87.1/100", "HIGH")
+    app._log_prediction_once("Dehradun", "12.3 mm", "risk index 87.1/100", "HIGH")
+    rows = _database.get_recent_logs(db_path=_APP_TEST_DB_PATH)
+    assert len([r for r in rows if r["location"] == "Dehradun"]) == 1
+
+
+def test_log_prediction_once_saves_changed_prediction():
+    app._log_prediction_once("Kedarnath", "4.0 mm", "risk index 20.0/100", "LOW")
+    app._log_prediction_once("Kedarnath", "9.9 mm", "risk index 55.0/100", "MODERATE")
+    rows = _database.get_recent_logs(db_path=_APP_TEST_DB_PATH)
+    assert len([r for r in rows if r["location"] == "Kedarnath"]) == 2
+
+
+def test_log_prediction_once_failed_save_does_not_update_dedup_state():
+    import pytest
+
+    key = ("Badrinath", "1.0 mm", "risk index 10.0/100", "LOW")
+    with patch.object(app, "save_prediction", side_effect=Exception("disk full")):
+        with pytest.raises(Exception, match="disk full"):
+            app._log_prediction_once(*key)
+    assert streamlit.session_state.get("_last_saved_prediction") != key
+    # The retry succeeds once the database works again.
+    assert app._log_prediction_once(*key) is True
+    rows = _database.get_recent_logs(db_path=_APP_TEST_DB_PATH)
+    assert len([r for r in rows if r["location"] == "Badrinath"]) == 1
+
+
+def test_app_import_reports_database_init_failure():
+    import importlib
+
+    import pytest
+
+    errors = []
+    had_error_attr = "error" in streamlit.__dict__
+    old_error = streamlit.__dict__.get("error")
+    streamlit.error = errors.append
+    blocker = tempfile.NamedTemporaryFile(delete=False)
+    blocker.close()
+    previous_env = os.environ.get("PREDICTION_DB_PATH")
+    os.environ["PREDICTION_DB_PATH"] = os.path.join(
+        blocker.name, "prediction_history.sqlite3"
+    )
+    try:
+        try:
+            importlib.reload(app)
+        except _StopApp:
+            pass
+        assert app.DB_INIT_ERROR is not None
+        assert app.DB_AVAILABLE is False
+        assert any("unavailable" in message for message in errors)
+    finally:
+        if previous_env is None:
+            os.environ.pop("PREDICTION_DB_PATH", None)
+        else:
+            os.environ["PREDICTION_DB_PATH"] = previous_env
+        if had_error_attr:
+            streamlit.error = old_error
+        else:
+            del streamlit.error
+        os.unlink(blocker.name)
+        try:
+            importlib.reload(app)
+        except _StopApp:
+            pass
+    assert app.DB_INIT_ERROR is None
+    assert app.DB_AVAILABLE is True

@@ -35,18 +35,47 @@ import json
 from pathlib import Path
 from dotenv import load_dotenv
 try:
-    from database import init_db, save_prediction, get_recent_logs, clear_logs, \
-                         add_watchlist_location, remove_watchlist_location, get_watchlist
+    from src.prediction.database import (
+        init_db, save_prediction, get_recent_logs, clear_logs,
+        add_watchlist_location, remove_watchlist_location, get_watchlist,
+    )
+except ModuleNotFoundError:
+    # ``streamlit run src/prediction/app.py`` executes this file as __main__
+    # with src/prediction/ on sys.path, so the package import above fails
+    # and the sibling module is imported directly instead.
+    from database import (
+        init_db, save_prediction, get_recent_logs, clear_logs,
+        add_watchlist_location, remove_watchlist_location, get_watchlist,
+    )
+
+# Persistence is degraded, never fatal: if the database cannot be opened the
+# dashboard stays live (it is an early-warning tool) and every history /
+# watchlist surface reports itself unavailable instead of showing
+# empty-but-working UI. DB_INIT_ERROR is None exactly when persistence works.
+DB_INIT_ERROR = None
+try:
     init_db()
-except ImportError:
-    # Fallback if database.py is not in the same directory
-    def init_db(): pass
-    def save_prediction(*args): pass
-    def get_recent_logs(*args): return []
-    def clear_logs(): pass
-    def add_watchlist_location(*args): pass
-    def remove_watchlist_location(*args): pass
-    def get_watchlist(): return []
+except Exception as exc:
+    DB_INIT_ERROR = exc
+DB_AVAILABLE = DB_INIT_ERROR is None
+
+
+def _log_prediction_once(location, rainfall, risk, status):
+    """Saves one prediction unless this session already saved it.
+
+    Streamlit re-executes this module on every rerun, so a bare
+    ``save_prediction`` call used to log the same prediction again on each
+    rerun. The (location, rainfall, risk, status) tuple is kept in session
+    state and the key is updated only after a successful write, so a failed
+    save is retried on the next rerun instead of being silently dropped.
+    Returns True when a row was written, False when it was already saved.
+    """
+    key = (location, rainfall, risk, status)
+    if st.session_state.get("_last_saved_prediction") == key:
+        return False
+    save_prediction(location, rainfall, risk, status)
+    st.session_state["_last_saved_prediction"] = key
+    return True
 
 # Load environment variables from .env file
 load_dotenv()
@@ -63,6 +92,12 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="expanded",
 )
+
+if DB_INIT_ERROR is not None:
+    st.error(
+        "⚠️ Prediction history and watchlist are unavailable: "
+        f"{DB_INIT_ERROR}. Predictions are not being saved."
+    )
 
 # ═══════════════════════════════════════════════════════════
 # THEME & GLOBAL CSS
@@ -688,30 +723,50 @@ with st.sidebar:
     """, unsafe_allow_html=True)
 
     # ── Watchlist Manager ──────────────────────────────────────
+    if not DB_AVAILABLE:
+        st.error(
+            "⚠️ Watchlist unavailable: prediction storage could not be opened. "
+            "Locations cannot be added or removed right now."
+        )
     slabel("📍 Add Monitoring Location")
     wl_name = st.text_input("WL Name", placeholder="e.g. Kedarnath",
-                            label_visibility="collapsed", key="wl_name_input")
+                            label_visibility="collapsed", key="wl_name_input",
+                            disabled=not DB_AVAILABLE)
     wl_col1, wl_col2 = st.columns(2)
     with wl_col1:
         wl_lat = st.number_input("Latitude",  value=30.7352, format="%.4f",
-                                 label_visibility="visible", key="wl_lat_input")
+                                 label_visibility="visible", key="wl_lat_input",
+                                 disabled=not DB_AVAILABLE)
     with wl_col2:
         wl_lon = st.number_input("Longitude", value=79.0669, format="%.4f",
-                                 label_visibility="visible", key="wl_lon_input")
+                                 label_visibility="visible", key="wl_lon_input",
+                                 disabled=not DB_AVAILABLE)
 
-    if st.button("➕ Add Location", use_container_width=True, key="wl_add_btn"):
+    if st.button("➕ Add Location", use_container_width=True, key="wl_add_btn",
+                 disabled=not DB_AVAILABLE):
         if wl_name.strip():
-            ok = add_watchlist_location(wl_name.strip(), wl_lat, wl_lon)
-            if ok:
-                st.toast(f"✅ Added {wl_name.strip()} to watchlist!", icon="📍")
+            try:
+                ok = add_watchlist_location(wl_name.strip(), wl_lat, wl_lon)
+            except Exception as exc:
+                st.error(f"Could not add location: {exc}")
             else:
-                st.toast(f"'{wl_name.strip()}' already exists.", icon="⚠️")
-            st.rerun()
+                if ok:
+                    st.toast(f"✅ Added {wl_name.strip()} to watchlist!", icon="📍")
+                else:
+                    st.toast(f"'{wl_name.strip()}' already exists.", icon="⚠️")
+                st.rerun()
         else:
             st.toast("Please enter a location name.", icon="⚠️")
 
     # Show saved watchlist with delete buttons
-    _saved = get_watchlist()
+    if DB_AVAILABLE:
+        try:
+            _saved = get_watchlist()
+        except Exception as exc:
+            st.error(f"Could not load the watchlist: {exc}")
+            _saved = []
+    else:
+        _saved = []
     if _saved:
         slabel("Saved Locations")
         for _loc in _saved:
@@ -727,8 +782,12 @@ with st.sidebar:
             with _wl_c2:
                 if st.button("❌", key=f"wl_del_{_loc['name']}",
                              help=f"Remove {_loc['name']}"):
-                    remove_watchlist_location(_loc["name"])
-                    st.rerun()
+                    try:
+                        remove_watchlist_location(_loc["name"])
+                    except Exception as exc:
+                        st.error(f"Could not remove location: {exc}")
+                    else:
+                        st.rerun()
 
     st.markdown("<div style='height:0.4rem'></div>", unsafe_allow_html=True)
     st.markdown("</div>", unsafe_allow_html=True)
@@ -765,7 +824,7 @@ if not st.session_state.get("run", False):
         ("🗺️","Interactive Map","Geographic risk visualisation"),
         ("📈","48-hr Forecast","Hourly precipitation outlook"),
         ("🔍","Feature Importance","Model explainability"),
-        ("📋","Prediction Log","Session history tracking"),
+        ("📋","Prediction Log","Persistent local history"),
     ]
     cols = st.columns(3)
     for i,(icon,title,desc) in enumerate(feats):
@@ -1222,13 +1281,30 @@ with tab1:
         </div>
         """, unsafe_allow_html=True)
 
-    # Log entry (Persistent)
-    save_prediction(location_name, f"{base:.1f} mm", f"risk index {probability:.1f}/100", risk_label(probability))
+    # Log entry (Persistent) — once per session; a Streamlit rerun must not
+    # log the same prediction twice. A failed save is reported, not hidden.
+    if DB_AVAILABLE:
+        try:
+            _log_prediction_once(
+                location_name,
+                f"{base:.1f} mm",
+                f"risk index {probability:.1f}/100",
+                risk_label(probability),
+            )
+        except Exception as exc:
+            st.error(f"Could not save this prediction: {exc}")
 
     # ══════════════════════════════════════════════════════
     # MULTI-LOCATION WATCHLIST MONITORING TABLE
     # ══════════════════════════════════════════════════════
-    _watchlist_locations = get_watchlist()
+    if DB_AVAILABLE:
+        try:
+            _watchlist_locations = get_watchlist()
+        except Exception as exc:
+            st.error(f"Could not load the watchlist: {exc}")
+            _watchlist_locations = []
+    else:
+        _watchlist_locations = []
     if _watchlist_locations:
         st.markdown("<div style='height:1.2rem'></div>", unsafe_allow_html=True)
         st.markdown(
@@ -1703,9 +1779,22 @@ with tab4:
 # TAB 5 — PREDICTION LOG
 # ══════════════════════════════════════════════════════
 with tab5:
-    log = get_recent_logs(20)
+    if not DB_AVAILABLE:
+        st.error(
+            "⚠️ Prediction history is unavailable: "
+            f"{DB_INIT_ERROR}. Past predictions cannot be shown right now."
+        )
+        log = None
+    else:
+        try:
+            log = get_recent_logs(20)
+        except Exception as exc:
+            st.error(f"Could not load prediction history: {exc}")
+            log = None
 
-    if not log:
+    if log is None:
+        pass  # the error above already explains the missing history
+    elif not log:
         st.markdown('<div style="text-align:center;padding:3rem;color:#94a3b8;font-size:0.88rem;">No predictions logged yet. Run a prediction to start.</div>', unsafe_allow_html=True)
     else:
         st.markdown(f'<div style="font-size:0.8rem;color:#64748b;margin-bottom:0.9rem;">Last <b>{len(log)}</b> predictions (Persistent Storage).</div>', unsafe_allow_html=True)
@@ -1731,8 +1820,12 @@ with tab5:
         st.markdown(f'<div style="background:#fff;border-radius:14px;border:1px solid #e2e8f0;overflow:hidden;box-shadow:0 1px 5px rgba(0,0,0,0.04);">{hdr}{rows}</tbody></table></div>', unsafe_allow_html=True)
 
         if st.button("🗑 Clear Persistent Log"):
-            clear_logs()
-            st.rerun()
+            try:
+                clear_logs()
+            except Exception as exc:
+                st.error(f"Could not clear the prediction log: {exc}")
+            else:
+                st.rerun()
 
 # ══════════════════════════════════════════════════════
 # TAB 6 — MODEL EVALUATION

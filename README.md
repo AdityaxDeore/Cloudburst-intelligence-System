@@ -103,6 +103,20 @@ python -m pytest -q
 
 The tests cover the strict risk-band boundaries, invalid score inputs, shared agent thresholds, and advisory-only agent outputs.
 
+## Local Database Storage
+
+Prediction history and the watchlist are stored in a local SQLite database —
+no account, server, or cloud sync is involved.
+
+- Default file: `data/prediction_history.sqlite3`, created automatically on
+  first use, next to the other local runtime state.
+- Override the location with the `PREDICTION_DB_PATH` environment variable.
+- The database is created on first use and survives app restarts. Clearing
+  the prediction log (Tab 5) removes history rows only and never clears the
+  watchlist.
+- Storage is local to the machine running the dashboard. It is not synced
+  between machines and is not safe for concurrent multi-user writes.
+
 ## Project structure
 
 ~~~text
